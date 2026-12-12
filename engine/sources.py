@@ -115,3 +115,18 @@ def fetch_nba_player_recent_stats(season, last_n_games=10):
     ).get_data_frames()[0]
     keep = [c for c in ["PLAYER_ID","PLAYER_NAME","TEAM_ABBREVIATION","GP","MIN","PTS","REB","AST","FG3M","FG3A","FGA","FTA","TOV","USG_PCT"] if c in df.columns]
     return df[keep]
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_nba_team_opponent_stats(season):
+    """Opponent production allowed per game by team, from NBA Stats."""
+    from nba_api.stats.endpoints import leaguedashteamstats
+    df = leaguedashteamstats.LeagueDashTeamStats(
+        season=season, per_mode_detailed="PerGame",
+        measure_type_detailed_defense="Opponent"
+    ).get_data_frames()[0]
+    keep = [c for c in [
+        "TEAM_ABBREVIATION", "OPP_PTS", "OPP_FGA", "OPP_FG_PCT",
+        "OPP_REB", "OPP_AST", "OPP_FG3A", "OPP_FG3M", "OPP_FG3_PCT"
+    ] if c in df.columns]
+    return df[keep]
