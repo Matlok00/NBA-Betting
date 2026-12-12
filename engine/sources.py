@@ -154,3 +154,86 @@ def fetch_nba_team_opponent_stats(season):
         "OPP_REB", "OPP_AST", "OPP_FG3A", "OPP_FG3M", "OPP_FG3_PCT"
     ] if c in df.columns]
     return df[keep]
+
+
+# ESPN-only fallback: avoids stats.nba.com entirely for player baselines.
+ESPN_WEB = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba"
+
+def _espn_json(url, params=None):
+    response = _get(url, params=params, timeout=25)
+    return response.json()
+
+def _walk_espn_stats(payload):
+    """Extract named numeric stats from ESPN's nested athlete stats payload."""
+    found = {}
+    def walk(node):
+        if isinstance(node, dict):
+            name = node.get("name") or node.get("abbreviation")
+            value = node.get("value")
+            if name is not None and value is not None:
+                try:
+                    found[str(name).lower()] = float(value)
+                except (TypeError, ValueError):
+                    pass
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+    walk(payload)
+    aliases = {
+        "pts":"PTS", "points":"PTS", "avgpoints":"PTS",
+        "reb":"REB", "rebounds":"REB", "avgrebounds":"REB",
+        "ast":"AST", "assists":"AST", "avgassists":"AST",
+        "min":"MIN", "minutes":"MIN", "avgminutes":"MIN",
+        "fgm":"FGM", "fieldgoalsmade":"FGM",
+        "fga":"FGA", "fieldgoalsattempted":"FGA",
+        "fg3m":"FG3M", "threepointfieldgoalsmade":"FG3M",
+        "fg3a":"FG3A", "threepointfieldgoalsattempted":"FG3A",
+        "ftm":"FTM", "freethrowsmade":"FTM",
+        "fta":"FTA", "freethrowsattempted":"FTA",
+        "stl":"STL", "steals":"STL", "blk":"BLK", "blocks":"BLK"
+    }
+    return {aliases[k]:v for k,v in found.items() if k in aliases}
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_espn_player_baselines(team_ids, season_year):
+    """Fetch roster-based player stats from ESPN, one team/player at a time."""
+    rows, errors = [], []
+    for team_id in dict.fromkeys(str(x) for x in team_ids if x):
+        try:
+            roster = _espn_json(f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{team_id}/roster")
+            athletes = []
+            def collect(node):
+                if isinstance(node, dict):
+                    if node.get("id") and (node.get("fullName") or node.get("displayName")):
+                        athletes.append(node)
+                    for v in node.values(): collect(v)
+                elif isinstance(node, list):
+                    for v in node: collect(v)
+            collect(roster)
+            seen = set()
+            for athlete in athletes:
+                pid = str(athlete.get("id"))
+                if pid in seen: continue
+                seen.add(pid)
+                try:
+                    stats = _espn_json(f"{ESPN_WEB}/athletes/{pid}/stats", {"season":season_year})
+                    values = _walk_espn_stats(stats)
+                    if not values or not any(k in values for k in ("PTS","REB","AST")):
+                        continue
+                    rows.append({
+                        "PLAYER_ID":pid,
+                        "PLAYER_NAME":athlete.get("fullName") or athlete.get("displayName") or "Unknown",
+                        "TEAM_ABBREVIATION":athlete.get("team",{}).get("abbreviation",""),
+                        "GP":values.get("GP",0), **values
+                    })
+                except Exception as exc:
+                    errors.append(f"{athlete.get('fullName',pid)}: {exc}")
+        except Exception as exc:
+            errors.append(f"Team {team_id}: {exc}")
+    frame = pd.DataFrame(rows)
+    if not frame.empty:
+        for col in ["MIN","PTS","REB","AST","FGM","FGA","FG3M","FG3A","FTM","FTA"]:
+            if col not in frame: frame[col] = pd.NA
+    return frame, errors
