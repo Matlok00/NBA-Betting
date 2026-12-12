@@ -119,10 +119,30 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
 
     pace_values = pd.to_numeric(team_stats.get("PACE", pd.Series(dtype=float)), errors="coerce")
     league_pace = float(pace_values.mean()) if not pace_values.empty and pd.notna(pace_values.mean()) else None
+    # League comparison is normalized to a common pace as well; comparing a
+    # pace-adjusted opponent with a raw league average would bias the factor.
+    pace_by_team = {}
+    if not team_stats.empty and "TEAM_ABBREVIATION" in team_stats.columns:
+        for _, team_row in team_stats.iterrows():
+            pace_value = num(team_row, "PACE")
+            if pace_value and pace_value > 0:
+                pace_by_team[str(team_row.get("TEAM_ABBREVIATION"))] = pace_value
     league_allowed = {}
     for col in set(OPP_COLS.values()):
-        values = pd.to_numeric(opponent_stats[col], errors="coerce") if col in opponent_stats.columns else pd.Series(dtype=float)
-        league_allowed[col] = float(values.mean()) if not values.empty and pd.notna(values.mean()) else None
+        normalized_values = []
+        if col in opponent_stats.columns and "TEAM_ABBREVIATION" in opponent_stats.columns:
+            for _, defense_row in opponent_stats.iterrows():
+                allowed_value = num(defense_row, col)
+                team_abbr = str(defense_row.get("TEAM_ABBREVIATION", ""))
+                team_pace_value = pace_by_team.get(team_abbr)
+                if allowed_value is None:
+                    continue
+                if team_pace_value and league_pace and league_pace > 0:
+                    normalized_values.append(allowed_value / (team_pace_value / league_pace))
+                else:
+                    normalized_values.append(allowed_value)
+        league_allowed[col] = (sum(normalized_values) / len(normalized_values)
+                               if normalized_values else None)
 
     output = []
     for _, player in player_stats.iterrows():
