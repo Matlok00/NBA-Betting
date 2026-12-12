@@ -57,51 +57,43 @@ def fetch_espn_player_baselines(team_ids, season_year):
         return response.json()
 
     def parse_stats(payload):
+        # Use the per-game averages category only; totals are not projections.
         out = {}
         aliases = {
-            "gp":"GP", "gamesplayed":"GP", "min":"MIN", "minutes":"MIN", "avgminutes":"MIN",
-            "pts":"PTS", "points":"PTS", "avgpoints":"PTS",
-            "reb":"REB", "rebounds":"REB", "avgrebounds":"REB",
-            "ast":"AST", "assists":"AST", "avgassists":"AST",
-            "fgm":"FGM", "fieldgoalsmade":"FGM", "fga":"FGA", "fieldgoalsattempted":"FGA",
-            "fg3m":"FG3M", "threepointfieldgoalsmade":"FG3M",
-            "fg3a":"FG3A", "threepointfieldgoalsattempted":"FG3A",
-            "ftm":"FTM", "freethrowsmade":"FTM", "fta":"FTA", "freethrowsattempted":"FTA",
-            "stl":"STL", "steals":"STL", "blk":"BLK", "blocks":"BLK"
+            'gamesplayed':'GP', 'avgminutes':'MIN', 'minutes':'MIN',
+            'avgpoints':'PTS', 'points':'PTS', 'avgrebounds':'REB', 'rebounds':'REB',
+            'avgassists':'AST', 'assists':'AST', 'avgfieldgoalsmade':'FGM',
+            'fieldgoalsmade':'FGM', 'avgfieldgoalsattempted':'FGA', 'fieldgoalsattempted':'FGA',
+            'avgthreepointfieldgoalsmade':'FG3M', 'threepointfieldgoalsmade':'FG3M',
+            'avgthreepointfieldgoalsattempted':'FG3A', 'threepointfieldgoalsattempted':'FG3A',
+            'avgfreethrowsmade':'FTM', 'freethrowsmade':'FTM',
+            'avgfreethrowsattempted':'FTA', 'freethrowsattempted':'FTA',
+            'avgsteals':'STL', 'steals':'STL', 'avgblocks':'BLK', 'blocks':'BLK',
+            'gp':'GP', 'min':'MIN', 'pts':'PTS', 'reb':'REB', 'ast':'AST',
+            'fgm':'FGM', 'fga':'FGA', 'fg3m':'FG3M', 'fg3a':'FG3A', 'ftm':'FTM', 'fta':'FTA'
         }
         def put(label, raw):
-            key = str(label).strip().lower().replace(" ", "").replace("_", "")
-            if raw is None:
-                return
+            key = str(label).strip().lower().replace(' ', '').replace('_', '')
             target = aliases.get(key)
-            if target:
-                try: out[target] = float(str(raw).replace(",", ""))
+            if target and raw is not None:
+                try: out[target] = float(str(raw).replace(',', ''))
                 except (TypeError, ValueError): pass
-            # ESPN commonly encodes shooting splits as "made-attempted".
-            split_target = {"fg":"FGM/FGA", "3pt":"FG3M/FG3A", "3p":"FG3M/FG3A", "ft":"FTM/FTA"}.get(key)
-            if split_target and isinstance(raw, str) and "-" in raw:
-                left, right = raw.split("-", 1)
-                try:
-                    made, attempted = float(left), float(right)
-                    a, b = split_target.split("/")
-                    out[a], out[b] = made, attempted
-                except (TypeError, ValueError):
-                    pass
-
-        if isinstance(payload, dict):
-            # Current ESPN Web API v3 shape: categories[].labels + categories[].totals.
-            for category in payload.get("categories", []) or []:
-                labels = category.get("labels") or []
-                totals = category.get("totals") or []
-                for label, raw in zip(labels, totals):
+        categories = payload.get('categories') or payload.get('statCategories') or []
+        for category in categories:
+            category_name = str(category.get('name', '')).strip().lower()
+            if category_name not in ('averages', 'average', 'per game'):
+                continue
+            stat_names = category.get('names') or []
+            statistics = category.get('statistics') or []
+            if isinstance(statistics, dict): statistics = [statistics]
+            for stat_block in statistics:
+                for label, raw in zip(stat_names, stat_block.get('stats') or []):
                     put(label, raw)
-            # Some responses expose a statistics object with names/values.
-            stats = payload.get("statistics")
-            if isinstance(stats, dict):
-                labels = stats.get("labels") or stats.get("names") or []
-                values = stats.get("values") or stats.get("displayValues") or []
-                for label, raw in zip(labels, values):
-                    put(label, raw)
+        direct = payload.get('statistics')
+        if not out and isinstance(direct, dict):
+            for label, raw in zip(direct.get('names') or direct.get('labels') or [],
+                                  direct.get('values') or direct.get('displayValues') or []):
+                put(label, raw)
         return out
 
     for team_id in dict.fromkeys(str(x) for x in team_ids if x):
@@ -132,6 +124,11 @@ def fetch_espn_player_baselines(team_ids, season_year):
                         payload = get_json(url)
                     stats = parse_stats(payload)
                     if not any(k in stats for k in ("PTS", "REB", "AST", "MIN")):
+                        continue
+                    limits = {"MIN": 60, "PTS": 70, "REB": 40, "AST": 30, "FGM": 30, "FGA": 50, "FG3M": 20, "FG3A": 35, "FTM": 30, "FTA": 40}
+                    invalid = [k for k, limit in limits.items() if stats.get(k) is not None and stats[k] > limit]
+                    if invalid:
+                        errors.append(f"{name} (ESPN ID {pid}): odrzucono nierealistyczne wartości per-game: " + ", ".join(f"{k}={stats[k]}" for k in invalid))
                         continue
                     rows.append({
                         "PLAYER_ID": pid,
