@@ -3,8 +3,13 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
-from engine.sources import fetch_espn_slate, fetch_espn_player_baselines, season_for_date
+import engine.sources as source_module
 from engine.projections import build_player_projections
+
+# Resolve adapters dynamically: an older Streamlit module snapshot must not crash app import.
+fetch_espn_slate = getattr(source_module, "fetch_espn_slate", None)
+fetch_espn_player_baselines = getattr(source_module, "fetch_espn_player_baselines", None)
+season_for_date = getattr(source_module, "season_for_date", None)
 
 st.set_page_config(page_title="NBA EDGE ENGINE", page_icon="🏀", layout="wide")
 st.markdown("""
@@ -32,7 +37,10 @@ def stamp():
     return datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%Y-%m-%d %H:%M:%S %Z")
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 2.0 • ESPN-first • bez zależności od stats.nba.com")
+st.caption("Build 2.1 • ESPN-first • import-safe")
+if fetch_espn_slate is None or fetch_espn_player_baselines is None or season_for_date is None:
+    st.error("Moduł źródeł jest nieaktualny lub niekompletny. Wykryte funkcje: " + ", ".join(k for k,v in [("fetch_espn_slate",fetch_espn_slate),("fetch_espn_player_baselines",fetch_espn_player_baselines),("season_for_date",season_for_date)] if v is not None))
+    st.stop()
 game_date=st.date_input("Data kolejki", value=datetime.now(ZoneInfo("Europe/Warsaw")).date())
 
 if "games" not in st.session_state: st.session_state.games=[]
