@@ -363,10 +363,10 @@ if not projections.empty:
     inj_meta = st.session_state.get("injury_meta", {})
     team_ready = st.session_state.get("team_stats_count", 0) > 0 and st.session_state.get("opponent_stats_count", 0) > 0
     st.warning(
-        "Sugerowane linie są wstępne i nie są skalibrowane backtestem. "
-        + ("Korekty tempa i matchupu defensywnego są stosowane. " if team_ready
+        "Linia fair jest punktem odniesienia modelu, a nie linią bukmachera ani rekomendacją OVER/UNDER. Zmienność nie jest jeszcze skalibrowana backtestem. "
+        + ("Korekty tempa i pace-normalized matchup są stosowane. " if team_ready
            else "Dane tempa/obrony drużyn nie zostały pobrane — korekty tempa i matchupu NIE są stosowane. ")
-        + "Przesunięcia minut po absencjach kolegów nie są jeszcze modelowane (widoczna jest tylko lista nieobecnych)."
+        + "Model nie uwzględnia jeszcze automatycznej redystrybucji minut po absencjach ani danych trackingowych."
     )
     if st.session_state.get("recent10_count", 0) == 0 and st.session_state.get("recent5_count", 0) == 0:
         st.warning("Brak danych formy z ostatnich 5/10 meczów (NBA Stats nie odpowiedział w limicie "
