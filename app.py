@@ -53,7 +53,8 @@ with st.sidebar:
     st.markdown("## 🏀 NBA EDGE ENGINE")
     st.divider()
     st.caption("Balanced • Minutes first • Source-aware")
-    st.caption("Build 1.3 — projection MVP")
+    st.caption("Build 1.4 — NBA Stats retry60 verification")
+    st.caption("Źródła: retry60-v1")
 
 st.markdown("### NAWIGACJA")
 page = st.selectbox("Wybierz sekcję aplikacji", pages, index=0, label_visibility="collapsed")
