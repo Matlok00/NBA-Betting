@@ -358,8 +358,31 @@ if games:
                                         [recent10, fallback10[~fallback10["PLAYER_ID"].astype(str).isin(existing)]],
                                         ignore_index=True
                                     )
+                        # Build final coverage reports AFTER the ESPN Game Logs merge.
+                        # The original match_recent_to_espn reports describe NBA Stats only;
+                        # showing their unmatched lists here incorrectly labels fallback users
+                        # as having no recent form even though the model receives their rows.
+                        final_recent_reports = {}
+                        for label, frame, original_report in (
+                            ("L5", recent5, match5), ("L10", recent10, match10)
+                        ):
+                            final_ids = set(frame["PLAYER_ID"].astype(str)) if not frame.empty else set()
+                            final_missing = players[~players["PLAYER_ID"].astype(str).isin(final_ids)]
+                            report = dict(original_report)
+                            report["nba_stats_matched"] = int(original_report.get("matched", 0))
+                            report["fallback_matched"] = max(0, len(final_ids) - report["nba_stats_matched"])
+                            report["matched"] = len(final_ids)
+                            report["espn_unmatched"] = [
+                                f'{row.get("PLAYER_NAME", "?")} ({row.get("TEAM_ABBREVIATION", "?")})'
+                                for _, row in final_missing.iterrows()
+                            ]
+                            report["by_method"] = dict(original_report.get("by_method", {}))
+                            if report["fallback_matched"]:
+                                report["by_method"]["ESPN Game Logs"] = report["fallback_matched"]
+                            final_recent_reports[label] = report
+
                         st.session_state.recent_fallback_meta = recent_fallback_meta
-                        st.session_state.recent_match = {"L5": match5, "L10": match10}
+                        st.session_state.recent_match = final_recent_reports
 
                         # Team pace and opponent defence drive the pace and matchup corrections.
                         team_stats = canonicalize_team_column(nba_data.get("TEAM"))
@@ -449,7 +472,7 @@ if not projections.empty:
             for recent_error in st.session_state.get("recent_errors", []):
                 st.warning("Forma niedostępna: " + str(recent_error))
             for label, report in (st.session_state.get("recent_match") or {}).items():
-                st.write(f"**Pierwotne dopasowanie ESPN ↔ NBA Stats ({label}, przed fallbackiem ESPN Game Logs):** {report['matched']} z {report['espn_players']} zawodników ESPN"
+                st.write(f"**Pokrycie formy {label} po połączeniu źródeł:** {report['matched']} z {report['espn_players']} zawodników · NBA Stats: {report.get('nba_stats_matched', 0)} · ESPN Game Logs: {report.get('fallback_matched', 0)}"
                          + (" · metody: " + ", ".join(f"{k}: {v}" for k, v in report["by_method"].items()) if report["by_method"] else ""))
                 if report["espn_unmatched"]:
                     with st.expander(f"Zawodnicy bez danych formy {label} ({len(report['espn_unmatched'])}) — projekcja oparta tylko na sezonie"):
