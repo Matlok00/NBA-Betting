@@ -105,8 +105,8 @@ def test_full_flow_excludes_injured_player_and_applies_form_and_matchup(patched)
     assert excluded and "LeBron James" in set(excluded[0]["Player"])   # but listed in the excluded section
     proj = at.session_state["projections"]
     row = proj[(proj["Player"] == "Austin Reaves") & (proj["Market"] == "PTS")].iloc[0]
-    assert row["Data status"] == "RECENT FORM APPLIED"                 # ESPN<->NBA ids were reconciled
-    assert row["Matchup factor"] != "NOT APPLIED" and row["Pace factor"] != 1.0
+    assert "RECENT FORM BLENDED" in row["Data status"]          # ESPN<->NBA ids were reconciled
+    assert row["Matchup status"] == "APPLIED" and row["Pace factor"] != 1.0
     assert "LeBron James" in row["Absent teammates"]
 
 
@@ -145,10 +145,10 @@ def test_hanging_nba_stats_does_not_block_projections(patched):
     assert not at.exception, [e.value for e in at.exception]
     proj = at.session_state["projections"]
     assert not proj.empty                              # projections are still produced from ESPN season data
-    assert set(proj["Data status"]) == {"SEASON BASELINE ONLY"}
-    assert set(proj["Matchup factor"]) == {"NOT APPLIED"}
+    assert all("SEASON BASELINE" in value for value in proj["Data status"])
+    assert set(proj["Matchup status"]) == {"NO DATA"}
     warnings = " ".join(w.value for w in at.warning)
-    assert "Brak danych formy" in warnings and "NIE są stosowane" in warnings
+    assert "Brak dopasowanych danych L5/L10" in warnings and "NIE są stosowane" in warnings
 
 
 def test_injury_feed_outage_is_loud_and_does_not_mark_players_healthy(patched):
