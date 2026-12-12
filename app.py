@@ -2,6 +2,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
+import requests
 
 import engine.sources as source_module
 from engine.projections import build_player_projections
@@ -10,6 +11,66 @@ from engine.projections import build_player_projections
 fetch_espn_slate = getattr(source_module, "fetch_espn_slate", None)
 fetch_espn_player_baselines = getattr(source_module, "fetch_espn_player_baselines", None)
 season_for_date = getattr(source_module, "season_for_date", None)
+
+
+# Local fallback: keep the app independent of a stale cached engine.sources module.
+if fetch_espn_player_baselines is None:
+    @st.cache_data(ttl=1800, show_spinner=False)
+    def fetch_espn_player_baselines(team_ids, season_year):
+        rows, errors = [], []
+        headers = {"User-Agent": "Mozilla/5.0 NBA-EDGE-ENGINE"}
+        def get_json(url, params=None):
+            response = requests.get(url, params=params, headers=headers, timeout=20)
+            response.raise_for_status()
+            return response.json()
+        aliases = {
+            "pts":"PTS","points":"PTS","reb":"REB","rebounds":"REB",
+            "ast":"AST","assists":"AST","min":"MIN","minutes":"MIN",
+            "gp":"GP","gamesplayed":"GP","fgm":"FGM","fga":"FGA",
+            "fg3m":"FG3M","fg3a":"FG3A","ftm":"FTM","fta":"FTA"
+        }
+        def extract(payload):
+            values = {}
+            def walk(node):
+                if isinstance(node, dict):
+                    name = node.get("name") or node.get("abbreviation")
+                    raw = node.get("value")
+                    if name is not None and raw is not None:
+                        try: values[str(name).lower().replace(" ","")] = float(raw)
+                        except (TypeError,ValueError): pass
+                    for child in node.values(): walk(child)
+                elif isinstance(node,list):
+                    for child in node: walk(child)
+            walk(payload)
+            return {aliases[k]:v for k,v in values.items() if k in aliases}
+        for team_id in dict.fromkeys(str(x) for x in team_ids if x):
+            try:
+                roster=get_json(f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{team_id}/roster")
+                team_abbr=(roster.get("team") or {}).get("abbreviation","")
+                athletes=[]
+                def collect(node):
+                    if isinstance(node,dict):
+                        if node.get("id") and (node.get("fullName") or node.get("displayName")): athletes.append(node)
+                        for child in node.values(): collect(child)
+                    elif isinstance(node,list):
+                        for child in node: collect(child)
+                collect(roster)
+                seen=set()
+                for athlete in athletes:
+                    pid=str(athlete.get("id"))
+                    if pid in seen: continue
+                    seen.add(pid)
+                    try:
+                        payload=get_json(f"https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{pid}/stats",{"season":season_year})
+                        stats=extract(payload)
+                        if not any(k in stats for k in ("PTS","REB","AST")): continue
+                        rows.append({"PLAYER_ID":pid,"PLAYER_NAME":athlete.get("fullName") or athlete.get("displayName") or "Unknown","TEAM_ABBREVIATION":team_abbr,"GP":stats.get("GP",0),**stats})
+                    except Exception as exc: errors.append(f"{athlete.get('fullName',pid)}: {exc}")
+            except Exception as exc: errors.append(f"Team {team_id}: {exc}")
+        frame=pd.DataFrame(rows)
+        for col in ["MIN","PTS","REB","AST","FGM","FGA","FG3M","FG3A","FTM","FTA"]:
+            if col not in frame: frame[col]=pd.NA
+        return frame,errors
 
 st.set_page_config(page_title="NBA EDGE ENGINE", page_icon="🏀", layout="wide")
 st.markdown("""
@@ -38,8 +99,8 @@ def stamp():
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
 st.caption("Build 2.1 • ESPN-first • import-safe")
-if fetch_espn_slate is None or fetch_espn_player_baselines is None or season_for_date is None:
-    st.error("Moduł źródeł jest nieaktualny lub niekompletny. Wykryte funkcje: " + ", ".join(k for k,v in [("fetch_espn_slate",fetch_espn_slate),("fetch_espn_player_baselines",fetch_espn_player_baselines),("season_for_date",season_for_date)] if v is not None))
+if fetch_espn_slate is None or season_for_date is None:
+    st.error("Moduł źródeł jest nieaktualny lub niekompletny. Wykryte funkcje: " + ", ".join(k for k,v in [("fetch_espn_slate",fetch_espn_slate),("season_for_date",season_for_date)] if v is not None))
     st.stop()
 game_date=st.date_input("Data kolejki", value=datetime.now(ZoneInfo("Europe/Warsaw")).date())
 
