@@ -94,16 +94,50 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
             blended_rate = _weighted(season_rate, recent_rate, recent_weight)
             if blended_rate is None:
                 continue
-            # Per-minute production scaled to the projected minutes, then adjusted for pace.
             base = blended_rate
-            if season_min and recent_min and recent_rate is not None:
-                season_per_min = season_rate / season_min if season_rate is not None and season_min else None
-                recent_per_min = recent_rate / recent_min if recent_min else None
-                per_min = _weighted(season_per_min, recent_per_min, recent_weight)
-                if per_min is not None:
-                    base = per_min * projected_min
-            elif season_min:
-                base = blended_rate * projected_min / season_min
+            detail_inputs = {}
+            if market in ["PTS", "3PM"] and season_min:
+                def shot_components(row, minutes):
+                    if not hasattr(row, "get") or not minutes or minutes <= 0:
+                        return None
+                    fga, fg3a = _number(row, "FGA"), _number(row, "FG3A")
+                    fgm, fg3m = _number(row, "FGM"), _number(row, "FG3M")
+                    fta, ftm = _number(row, "FTA"), _number(row, "FTM")
+                    if None in (fga, fg3a, fgm, fg3m):
+                        return None
+                    two_pa = max(0.0, fga - fg3a)
+                    two_pm = max(0.0, fgm - fg3m)
+                    return {
+                        "two_pa_rate": two_pa / minutes,
+                        "two_pct": two_pm / two_pa if two_pa > 0 else None,
+                        "three_pa_rate": fg3a / minutes,
+                        "three_pct": fg3m / fg3a if fg3a > 0 else None,
+                        "fta_rate": fta / minutes if fta is not None else None,
+                        "ft_pct": ftm / fta if fta is not None and ftm is not None and fta > 0 else None,
+                    }
+                season_shots = shot_components(player, season_min)
+                recent_shots = shot_components(recent, recent_min)
+                if season_shots:
+                    blended = {}
+                    for key in season_shots:
+                        sv, rv = season_shots[key], recent_shots.get(key) if recent_shots else None
+                        blended[key] = _weighted(sv, rv, recent_weight)
+                    if market == "PTS" and all(blended.get(k) is not None for k in ["two_pa_rate", "two_pct", "three_pa_rate", "three_pct"]):
+                        ft_component = (blended.get("fta_rate") or 0) * (blended.get("ft_pct") or 0)
+                        base = projected_min * (2 * blended["two_pa_rate"] * blended["two_pct"] + 3 * blended["three_pa_rate"] * blended["three_pct"] + ft_component)
+                    elif market == "3PM" and blended.get("three_pa_rate") is not None and blended.get("three_pct") is not None:
+                        base = projected_min * blended["three_pa_rate"] * blended["three_pct"]
+                    detail_inputs = {
+                        "Projected FGA": round(projected_min * ((blended.get("two_pa_rate") or 0) + (blended.get("three_pa_rate") or 0)), 1),
+                        "Projected 3PA": round(projected_min * (blended.get("three_pa_rate") or 0), 1),
+                        "Projected FTA": round(projected_min * (blended.get("fta_rate") or 0), 1),
+                        "2P%": round(blended["two_pct"] * 100, 1) if blended.get("two_pct") is not None else "NO DATA",
+                        "3P%": round(blended["three_pct"] * 100, 1) if blended.get("three_pct") is not None else "NO DATA",
+                        "FT%": round(blended["ft_pct"] * 100, 1) if blended.get("ft_pct") is not None else "NO DATA",
+                    }
+            if not detail_inputs and season_min:
+                per_min = blended_rate / season_min
+                base = per_min * projected_min
 
             allowed_col = {"PTS": "OPP_PTS", "REB": "OPP_REB", "AST": "OPP_AST", "3PM": "OPP_FG3M"}.get(market)
             allowed_value = _number(allowed_row, allowed_col) if allowed_col and hasattr(allowed_row, "get") else None
@@ -121,6 +155,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Recent avg": round(recent_rate, 2) if recent_rate is not None else None,
                 "Projected minutes": round(projected_min, 1),
                 "Baseline": round(base, 2),
+                **detail_inputs,
                 "Pace factor": round(pace_factor, 3),
                 "Opponent allowed avg": round(allowed_value, 2) if allowed_value is not None else "NO DATA",
                 "Matchup factor": round(matchup_factor, 3) if allowed_value is not None else "NOT APPLIED",
