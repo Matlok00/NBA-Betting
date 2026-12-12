@@ -106,11 +106,15 @@ game_date=st.date_input("Data kolejki", value=datetime.now(ZoneInfo("Europe/Wars
 
 if "games" not in st.session_state: st.session_state.games=[]
 if "projections" not in st.session_state: st.session_state.projections=pd.DataFrame()
+if "generation_attempted" not in st.session_state: st.session_state.generation_attempted=False
 
 if st.button("⚡ SKANUJ CAŁĄ KOLEJKĘ",use_container_width=True):
     try:
         st.session_state.games=fetch_espn_slate(game_date.strftime("%Y%m%d"))
         st.session_state.projections=pd.DataFrame()
+        st.session_state.generation_attempted=False
+        st.session_state.source_errors=[]
+        st.session_state.player_count=0
         st.session_state.scan_error=""
     except Exception as exc:
         st.session_state.games=[]
@@ -125,26 +129,42 @@ if games:
     st.dataframe(pd.DataFrame([{"Mecz":f"{g.get('away','?')} @ {g.get('home','?')}","Status":g.get("status",""),"Start":g.get("start","")} for g in games]),use_container_width=True,hide_index=True)
     st.divider()
     if st.button("GENERUJ PROJEKCJE DLA TEJ KOLEJKI",use_container_width=True):
+        st.session_state.generation_attempted=True
+        st.session_state.projections=pd.DataFrame()
         team_ids=[]
         for game in games:
             team_ids.extend([game.get("away_id"),game.get("home_id")])
-        team_ids=[x for x in team_ids if x]
+        team_ids=list(dict.fromkeys(str(x) for x in team_ids if x))
+        st.session_state.team_id_count=len(team_ids)
         season_year=season_for_date(game_date).split("-")[0]
-        with st.spinner("Pobieram składy i statystyki ESPN kolejno dla drużyn i zawodników..."):
-            try:
-                players,errors=fetch_espn_player_baselines(team_ids,season_year)
-                opponents={}
-                for game in games:
-                    if game.get("away") and game.get("home"):
-                        opponents[game["away"]]=game["home"]
-                        opponents[game["home"]]=game["away"]
-                st.session_state.projections=build_player_projections(players,pd.DataFrame(),pd.DataFrame(),opponents,pd.DataFrame())
-                st.session_state.source_errors=errors
-                st.session_state.player_count=len(players)
-            except Exception as exc:
-                st.session_state.projections=pd.DataFrame()
-                st.session_state.source_errors=[str(exc)]
-                st.session_state.player_count=0
+        if not team_ids:
+            st.session_state.source_errors=["ESPN zwrócił mecze bez identyfikatorów drużyn (away_id/home_id). Nie można pobrać rosterów."]
+            st.session_state.player_count=0
+        else:
+            with st.spinner(f"Pobieram składy i statystyki ESPN dla {len(team_ids)} drużyn. To może potrwać..."):
+                try:
+                    players,errors=fetch_espn_player_baselines(team_ids,season_year)
+                    st.session_state.player_count=len(players)
+                    st.session_state.player_columns=list(players.columns) if hasattr(players,"columns") else []
+                    opponents={}
+                    for game in games:
+                        if game.get("away") and game.get("home"):
+                            opponents[game["away"]]=game["home"]
+                            opponents[game["home"]]=game["away"]
+                    if players is None or players.empty:
+                        errors=list(errors or [])
+                        errors.insert(0,"ESPN nie zwrócił żadnych statystyk zawodników. Sprawdź format odpowiedzi ESPN lub pobieranie rosterów.")
+                        st.session_state.source_errors=errors
+                    else:
+                        result=build_player_projections(players,pd.DataFrame(),pd.DataFrame(),opponents,pd.DataFrame())
+                        st.session_state.projections=result
+                        st.session_state.source_errors=list(errors or [])
+                        if result.empty:
+                            st.session_state.source_errors.insert(0,"Pobrano zawodników, ale model nie utworzył projekcji. Najczęstsza przyczyna: brak MIN (średniej minut) lub brak rozpoznanych statystyk.")
+                except Exception as exc:
+                    st.session_state.projections=pd.DataFrame()
+                    st.session_state.source_errors=[f"Błąd generowania: {type(exc).__name__}: {exc}"]
+                    st.session_state.player_count=0
 
 projections=st.session_state.projections
 if not projections.empty:
@@ -162,10 +182,13 @@ if not projections.empty:
             c.metric("Średnia sezonowa",p["Season avg"] if pd.notna(p["Season avg"]) else "NO DATA")
             with st.expander("Szczegóły modelu"):
                 st.dataframe(pd.DataFrame([p]),use_container_width=True,hide_index=True)
-elif st.session_state.get("source_errors"):
-    st.error("Nie udało się utworzyć projekcji na podstawie zwróconych danych.")
-    with st.expander("Diagnostyka źródeł"):
-        for error in st.session_state.source_errors[:30]: st.write("• "+str(error))
+elif st.session_state.get("generation_attempted"):
+    st.error("Generowanie nie utworzyło projekcji. Szczegóły diagnostyczne poniżej.")
+    st.write(f"**Drużyny do pobrania:** {st.session_state.get('team_id_count',0)} · **Zawodnicy pobrani z ESPN:** {st.session_state.get('player_count',0)}")
+    if st.session_state.get("player_columns"):
+        st.caption("Kolumny otrzymane z ESPN: "+", ".join(st.session_state.player_columns))
+    with st.expander("Diagnostyka źródeł",expanded=True):
+        for error in st.session_state.get("source_errors",[])[:30]: st.write("• "+str(error))
 elif games:
     st.info("Terminarz jest gotowy. Kliknij „Generuj projekcje”, aby pobrać dane zawodników.")
 else:
