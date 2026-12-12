@@ -251,11 +251,22 @@ if games:
                         required_cols = [c for c in ["MIN", "PTS", "REB", "AST"] if c in players.columns]
                         missing_cells = int(players[required_cols].isna().sum().sum()) if required_cols else 0
                         team_counts = players.groupby("TEAM_ABBREVIATION")["PLAYER_ID"].nunique().sort_values(ascending=False).to_dict() if "TEAM_ABBREVIATION" in players.columns and "PLAYER_ID" in players.columns else {}
+                        expected_teams = sorted(set(
+                            [canonical_team_abbr(g.get("away")) for g in games] +
+                            [canonical_team_abbr(g.get("home")) for g in games]
+                        ) - {""})
+                        found_teams = sorted(set(players["TEAM_ABBREVIATION"].dropna().astype(str))) if "TEAM_ABBREVIATION" in players.columns else []
+                        missing_teams = sorted(set(expected_teams) - set(found_teams))
+                        unexpected_teams = sorted(set(found_teams) - set(expected_teams))
                         st.session_state.data_quality = {
                             "unique_players": int(players["PLAYER_ID"].astype(str).nunique()) if "PLAYER_ID" in players.columns else len(players),
                             "duplicate_ids": duplicate_ids,
                             "missing_core_values": missing_cells,
                             "teams_found": int(players["TEAM_ABBREVIATION"].nunique()) if "TEAM_ABBREVIATION" in players.columns else 0,
+                            "expected_teams": expected_teams,
+                            "found_teams": found_teams,
+                            "missing_teams": missing_teams,
+                            "unexpected_teams": unexpected_teams,
                             "team_counts": team_counts
                         }
                         result=build_player_projections(players,pd.DataFrame(),pd.DataFrame(),opponents,pd.DataFrame())
@@ -284,6 +295,14 @@ if not projections.empty:
                 st.warning("Dane wymagają kontroli — część rekordów jest zduplikowana lub niekompletna.")
             else:
                 st.success("Podstawowe kontrole kompletności przeszły pomyślnie. Nie jest to jeszcze niezależna weryfikacja statystyk ESPN.")
+            st.write("**Drużyny oczekiwane z terminarza:** " + ", ".join(dq.get("expected_teams", [])))
+            st.write("**Drużyny znalezione w rosterach:** " + ", ".join(dq.get("found_teams", [])))
+            if dq.get("missing_teams"):
+                st.error("Brak rosteru dla drużyn: " + ", ".join(dq["missing_teams"]))
+            if dq.get("unexpected_teams"):
+                st.warning("Wykryto zawodników spoza drużyn z terminarza: " + ", ".join(dq["unexpected_teams"]))
+            market_counts = projections.groupby("Market").size().to_dict() if "Market" in projections.columns else {}
+            st.write("**Liczba projekcji według rynku:** " + " · ".join(f"{k}: {v}" for k, v in sorted(market_counts.items())))
             if dq.get("team_counts"):
                 st.dataframe(pd.DataFrame([{"Drużyna": k, "Zawodnicy": v} for k, v in dq["team_counts"].items()]), use_container_width=True, hide_index=True)
 
