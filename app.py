@@ -54,6 +54,7 @@ with st.sidebar:
     st.divider()
     st.caption("Balanced • Minutes first • Source-aware")
     st.caption("Build 1.4 — NBA Stats retry60 verification")
+    st.caption("Adapter źródła NBA: " + str(getattr(source_module, "NBA_STATS_ADAPTER_VERSION", "BRAK — stary moduł sources.py")))
     st.caption("Źródła: retry60-v1")
 
 st.markdown("### NAWIGACJA")
