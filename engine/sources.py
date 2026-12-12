@@ -46,6 +46,9 @@ def fetch_espn_slate(date_yyyymmdd):
         rows.append({
             "away": away.get("team",{}).get("abbreviation",""),
             "home": home.get("team",{}).get("abbreviation",""),
+            "away_id": away.get("team",{}).get("id",""),
+            "home_id": home.get("team",{}).get("id",""),
+            "event_id": event.get("id",""),
             "status": event.get("status",{}).get("type",{}).get("detail",""),
             "start": event.get("date",""),
             "source": "ESPN"
@@ -185,7 +188,7 @@ def _walk_espn_stats(payload):
         "pts":"PTS", "points":"PTS", "avgpoints":"PTS",
         "reb":"REB", "rebounds":"REB", "avgrebounds":"REB",
         "ast":"AST", "assists":"AST", "avgassists":"AST",
-        "min":"MIN", "minutes":"MIN", "avgminutes":"MIN",
+        "min":"MIN", "minutes":"MIN", "avgminutes":"MIN", "gp":"GP", "gamesplayed":"GP",
         "fgm":"FGM", "fieldgoalsmade":"FGM",
         "fga":"FGA", "fieldgoalsattempted":"FGA",
         "fg3m":"FG3M", "threepointfieldgoalsmade":"FG3M",
@@ -203,6 +206,7 @@ def fetch_espn_player_baselines(team_ids, season_year):
     for team_id in dict.fromkeys(str(x) for x in team_ids if x):
         try:
             roster = _espn_json(f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{team_id}/roster")
+            team_abbr = roster.get("team", {}).get("abbreviation", "") if isinstance(roster, dict) else ""
             athletes = []
             def collect(node):
                 if isinstance(node, dict):
@@ -225,7 +229,7 @@ def fetch_espn_player_baselines(team_ids, season_year):
                     rows.append({
                         "PLAYER_ID":pid,
                         "PLAYER_NAME":athlete.get("fullName") or athlete.get("displayName") or "Unknown",
-                        "TEAM_ABBREVIATION":athlete.get("team",{}).get("abbreviation",""),
+                        "TEAM_ABBREVIATION":athlete.get("team",{}).get("abbreviation",team_abbr),
                         "GP":values.get("GP",0), **values
                     })
                 except Exception as exc:
