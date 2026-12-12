@@ -143,6 +143,8 @@ elif page == "Full Slate Scan":
                         if away and home:
                             opponents[away] = home
                             opponents[home] = away
+                    if not opponents:
+                        raise RuntimeError("Brak potwierdzonego terminarza ESPN — nie generuję shortlisty dla nieznanej kolejki.")
                     st.session_state.projections = build_player_projections(
                         players, recent, teams, opponents
                     )
