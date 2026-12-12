@@ -16,7 +16,7 @@ from engine.teams import ESPN_TEAM_IDS, canonical_team_abbr, canonicalize_team_c
 # Streamlit keeps imported modules in memory across redeploys, so an older engine.projections
 # can survive an update and crash with a signature mismatch. Reload it if it is older than
 # this app expects (no Streamlit calls here: set_page_config must stay the first one).
-REQUIRED_PROJECTION_API = 3
+REQUIRED_PROJECTION_API = 4
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     importlib.reload(projections_module)
 build_player_projections = projections_module.build_player_projections
@@ -428,7 +428,7 @@ if not projections.empty:
         "AST": "Asysty (AST)",
         "3PM": "Celne rzuty za 3 (3PM)"
     }
-    st.info("Wyróżnienie oznacza najwyższe projekcje w danym rynku — to lista do sprawdzenia, a nie potwierdzony value bet. Do oceny zakładu potrzebna jest linia i kurs bukmachera.")
+    st.info("Wyróżnienie oznacza najwyższe projekcje w danym rynku — to lista do dalszej analizy, a nie gotowe typy. Model pokazuje jedną linię fair. Kierunek OVER/UNDER i value bet można rzetelnie wyznaczyć dopiero po porównaniu z rzeczywistą linią i kursem bukmachera.")
 
     has_gate = "Eligible" in projections.columns
     shown = projections[projections["Eligible"]] if has_gate else projections
@@ -457,10 +457,8 @@ if not projections.empty:
             a.metric("PROJEKCJA MODELU: " + market_labels.get(market, market), round(float(p["Projection"]), 1))
             b.metric("Przewidywane minuty", p["Projected minutes"])
             c.metric("Średnia sezonowa: " + market, p["Season avg"] if pd.notna(p["Season avg"]) else "NO DATA")
-            line_a, line_b = st.columns(2)
-            line_a.metric("Sugerowana linia OVER (do tej wartości)", f'{p["Suggested OVER line"]:.1f}' if pd.notna(p.get("Suggested OVER line")) else "BRAK")
-            line_b.metric("Sugerowana linia UNDER (od tej wartości)", f'{p["Suggested UNDER line"]:.1f}' if pd.notna(p.get("Suggested UNDER line")) else "BRAK")
-            st.caption("Wstępny próg przy celu 55% — zmienność jest szacowana, niezwalidowana historycznie.")
+            st.metric("Linia odniesienia modelu", f'{p["Fair line"]:.1f}' if pd.notna(p.get("Fair line")) else "BRAK")
+            st.caption("To linia fair wyliczona z projekcji, a nie linia Betclic. Kierunek OVER/UNDER wybierzemy po porównaniu z kursem i linią bukmachera.")
             avail = p.get("Availability")
             if avail and avail != "NOT LISTED":
                 st.caption(f"Dostępność: {avail}" + (f" — {p.get('Availability note')}" if p.get("Availability note") else ""))
@@ -475,11 +473,19 @@ if not projections.empty:
                     "Recent avg": "Średnia z ostatnich meczów (jeśli dostępna)",
                     "Recent 5 avg": "Średnia z ostatnich 5 meczów",
                     "Recent 10 avg": "Średnia z ostatnich 10 meczów",
-                    "Estimated SD": "Szacowana zmienność (nie z game logów)",
-                    "Suggested OVER line": "Sugerowana linia OVER",
-                    "Suggested UNDER line": "Sugerowana linia UNDER",
-                    "Line target probability": "Docelowe prawdopodobieństwo dla progu",
-                    "Line status": "Status sugerowanej linii",
+                    "Recent trend %": "Zmiana tempa produkcji względem sezonu (%)",
+                    "Recent form weight %": "Waga formy L5/L10 w projekcji (%)",
+                    "Season minutes": "Średnia minut sezonu",
+                    "Recent 10 minutes": "Minuty w ostatnich 10 meczach",
+                    "Recent 5 minutes": "Minuty w ostatnich 5 meczach",
+                    "Minutes trend %": "Zmiana minut względem sezonu (%)",
+                    "Opponent pace-normalized allowed": "Statystyka rywala po korekcie tempa",
+                    "League allowed avg": "Średnia ligowa statystyki dopuszczanej",
+                    "Matchup status": "Status korekty matchupowej",
+                    "Pace status": "Status korekty tempa",
+                    "Estimated SD": "Szacowana zmienność (proxy, niezwalidowana)",
+                    "Fair line": "Linia odniesienia modelu — nie linia bukmachera",
+                    "Volatility status": "Status zmienności",
                     "Projected minutes": "Przewidywane minuty",
                     "Baseline": "Projekcja bazowa przed korektami",
                     "Projected FGA": "Przewidywane próby rzutów z gry",
