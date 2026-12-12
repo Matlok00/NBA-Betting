@@ -40,64 +40,115 @@ def ensure_slate_team_ids(games):
 
 
 
-# Local fallback: keep the app independent of a stale cached engine.sources module.
-if fetch_espn_player_baselines is None:
-    @st.cache_data(ttl=1800, show_spinner=False)
-    def fetch_espn_player_baselines(team_ids, season_year):
-        rows, errors = [], []
-        headers = {"User-Agent": "Mozilla/5.0 NBA-EDGE-ENGINE"}
-        def get_json(url, params=None):
-            response = requests.get(url, params=params, headers=headers, timeout=20)
-            response.raise_for_status()
-            return response.json()
+# Robust ESPN roster/stat adapter. Always use this local implementation so a stale
+# Streamlit-imported engine.sources module cannot silently keep the old parser.
+ESPN_TEAM_ALIASES = {"SA": "SAS", "NO": "NOP", "GS": "GSW", "NY": "NYK", "PHO": "PHX"}
+for _alias, _canonical in ESPN_TEAM_ALIASES.items():
+    ESPN_TEAM_IDS[_alias] = ESPN_TEAM_IDS[_canonical]
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_espn_player_baselines(team_ids, season_year):
+    rows, errors = [], []
+    headers = {"User-Agent": "Mozilla/5.0 NBA-EDGE-ENGINE"}
+
+    def get_json(url, params=None):
+        response = requests.get(url, params=params, headers=headers, timeout=25)
+        response.raise_for_status()
+        return response.json()
+
+    def parse_stats(payload):
+        out = {}
         aliases = {
-            "pts":"PTS","points":"PTS","reb":"REB","rebounds":"REB",
-            "ast":"AST","assists":"AST","min":"MIN","minutes":"MIN",
-            "gp":"GP","gamesplayed":"GP","fgm":"FGM","fga":"FGA",
-            "fg3m":"FG3M","fg3a":"FG3A","ftm":"FTM","fta":"FTA"
+            "gp":"GP", "gamesplayed":"GP", "min":"MIN", "minutes":"MIN", "avgminutes":"MIN",
+            "pts":"PTS", "points":"PTS", "avgpoints":"PTS",
+            "reb":"REB", "rebounds":"REB", "avgrebounds":"REB",
+            "ast":"AST", "assists":"AST", "avgassists":"AST",
+            "fgm":"FGM", "fieldgoalsmade":"FGM", "fga":"FGA", "fieldgoalsattempted":"FGA",
+            "fg3m":"FG3M", "threepointfieldgoalsmade":"FG3M",
+            "fg3a":"FG3A", "threepointfieldgoalsattempted":"FG3A",
+            "ftm":"FTM", "freethrowsmade":"FTM", "fta":"FTA", "freethrowsattempted":"FTA",
+            "stl":"STL", "steals":"STL", "blk":"BLK", "blocks":"BLK"
         }
-        def extract(payload):
-            values = {}
-            def walk(node):
-                if isinstance(node, dict):
-                    name = node.get("name") or node.get("abbreviation")
-                    raw = node.get("value")
-                    if name is not None and raw is not None:
-                        try: values[str(name).lower().replace(" ","")] = float(raw)
-                        except (TypeError,ValueError): pass
-                    for child in node.values(): walk(child)
-                elif isinstance(node,list):
-                    for child in node: walk(child)
-            walk(payload)
-            return {aliases[k]:v for k,v in values.items() if k in aliases}
-        for team_id in dict.fromkeys(str(x) for x in team_ids if x):
-            try:
-                roster=get_json(f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{team_id}/roster")
-                team_abbr=(roster.get("team") or {}).get("abbreviation","")
-                athletes=[]
-                def collect(node):
-                    if isinstance(node,dict):
-                        if node.get("id") and (node.get("fullName") or node.get("displayName")): athletes.append(node)
-                        for child in node.values(): collect(child)
-                    elif isinstance(node,list):
-                        for child in node: collect(child)
-                collect(roster)
-                seen=set()
-                for athlete in athletes:
-                    pid=str(athlete.get("id"))
-                    if pid in seen: continue
-                    seen.add(pid)
+        def put(label, raw):
+            key = str(label).strip().lower().replace(" ", "").replace("_", "")
+            if raw is None:
+                return
+            target = aliases.get(key)
+            if target:
+                try: out[target] = float(str(raw).replace(",", ""))
+                except (TypeError, ValueError): pass
+            # ESPN commonly encodes shooting splits as "made-attempted".
+            split_target = {"fg":"FGM/FGA", "3pt":"FG3M/FG3A", "3p":"FG3M/FG3A", "ft":"FTM/FTA"}.get(key)
+            if split_target and isinstance(raw, str) and "-" in raw:
+                left, right = raw.split("-", 1)
+                try:
+                    made, attempted = float(left), float(right)
+                    a, b = split_target.split("/")
+                    out[a], out[b] = made, attempted
+                except (TypeError, ValueError):
+                    pass
+
+        if isinstance(payload, dict):
+            # Current ESPN Web API v3 shape: categories[].labels + categories[].totals.
+            for category in payload.get("categories", []) or []:
+                labels = category.get("labels") or []
+                totals = category.get("totals") or []
+                for label, raw in zip(labels, totals):
+                    put(label, raw)
+            # Some responses expose a statistics object with names/values.
+            stats = payload.get("statistics")
+            if isinstance(stats, dict):
+                labels = stats.get("labels") or stats.get("names") or []
+                values = stats.get("values") or stats.get("displayValues") or []
+                for label, raw in zip(labels, values):
+                    put(label, raw)
+        return out
+
+    for team_id in dict.fromkeys(str(x) for x in team_ids if x):
+        try:
+            roster = get_json(f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{team_id}/roster")
+            team_abbr = (roster.get("team") or {}).get("abbreviation", "")
+            # NBA roster payload has a flat athletes[] array. Do not recursively
+            # collect every nested id: that captures unrelated IDs (e.g. position IDs).
+            athletes = roster.get("athletes") or []
+            if not athletes:
+                errors.append(f"Team {team_id}: roster nie zawiera tablicy athletes.")
+                continue
+
+            for athlete in athletes:
+                pid = str(athlete.get("id") or "").strip()
+                name = athlete.get("fullName") or athlete.get("displayName") or athlete.get("name")
+                if not pid or not name:
+                    continue
+                try:
+                    # ESPN season parameter is the season-ending year (2027 for 2026-27).
+                    end_year = int(str(season_year).split("-")[-1])
+                    url = f"https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{pid}/stats"
                     try:
-                        payload=get_json(f"https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{pid}/stats",{"season":season_year})
-                        stats=extract(payload)
-                        if not any(k in stats for k in ("PTS","REB","AST")): continue
-                        rows.append({"PLAYER_ID":pid,"PLAYER_NAME":athlete.get("fullName") or athlete.get("displayName") or "Unknown","TEAM_ABBREVIATION":team_abbr,"GP":stats.get("GP",0),**stats})
-                    except Exception as exc: errors.append(f"{athlete.get('fullName',pid)}: {exc}")
-            except Exception as exc: errors.append(f"Team {team_id}: {exc}")
-        frame=pd.DataFrame(rows)
-        for col in ["MIN","PTS","REB","AST","FGM","FGA","FG3M","FG3A","FTM","FTA"]:
-            if col not in frame: frame[col]=pd.NA
-        return frame,errors
+                        payload = get_json(url, {"season": end_year})
+                    except requests.HTTPError:
+                        # Current-season default is a safe fallback if the explicit split is unavailable.
+                        payload = get_json(url)
+                    stats = parse_stats(payload)
+                    if not any(k in stats for k in ("PTS", "REB", "AST", "MIN")):
+                        continue
+                    rows.append({
+                        "PLAYER_ID": pid,
+                        "PLAYER_NAME": name,
+                        "TEAM_ABBREVIATION": (athlete.get("team") or {}).get("abbreviation", team_abbr),
+                        "GP": stats.get("GP", 0),
+                        **stats
+                    })
+                except Exception as exc:
+                    errors.append(f"{name} (ESPN ID {pid}): {type(exc).__name__}: {exc}")
+        except Exception as exc:
+            errors.append(f"Team {team_id}: {type(exc).__name__}: {exc}")
+
+    frame = pd.DataFrame(rows)
+    for col in ["MIN","PTS","REB","AST","FGM","FGA","FG3M","FG3A","FTM","FTA"]:
+        if col not in frame.columns:
+            frame[col] = pd.NA
+    return frame, errors
 
 st.set_page_config(page_title="NBA EDGE ENGINE", page_icon="🏀", layout="wide")
 st.markdown("""
