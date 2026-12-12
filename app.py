@@ -5,7 +5,7 @@ import streamlit as st
 
 from engine.sources import (
     fetch_espn_slate, fetch_nba_scoreboard, fetch_nba_player_stats,
-    fetch_nba_team_stats, fetch_official_injury_report
+    fetch_nba_team_stats, fetch_official_injury_report, fetch_nba_player_recent_stats, season_for_date
 )
 from engine.validation import compare_schedules, validate_observations, quality_summary
 
@@ -56,6 +56,8 @@ if "scan" not in st.session_state:
     st.session_state.scan = {}
 if "edge_df" not in st.session_state:
     st.session_state.edge_df = pd.DataFrame()
+if "projections" not in st.session_state:
+    st.session_state.projections = pd.DataFrame()
 
 if page == "Dashboard":
     hero("NBA PLAYER PROPS • MULTI-SOURCE ANALYTICS", "NBA EDGE ENGINE", "Automatyczny skan kolejki z kontrolą źródeł, konfliktów i jakości danych.")
@@ -122,6 +124,57 @@ elif page == "Full Slate Scan":
                 for e in scan["errors"]:
                     st.write("• " + e)
         st.caption("Terminarz z dwóch źródeł jest porównywany po parach drużyn. Niezgodność wymaga ręcznej kontroli.")
+
+        st.divider()
+        st.markdown("### Projekcje zawodników")
+        st.write("Model tworzy wstępną shortlistę na podstawie statystyk sezonowych, ostatnich 10 spotkań, przewidywanych minut i dostępnych danych o tempie oraz obronie drużyn.")
+        if st.button("⚡ GENERUJ PROJEKCJE DLA TEJ KOLEJKI", use_container_width=True):
+            from engine.projections import build_player_projections
+            projection_season = season_for_date(datetime.fromisoformat(scan.get("date")).date())
+            errors = []
+            with st.spinner("Pobieranie statystyk sezonowych, ostatnich 10 meczów i danych drużyn..."):
+                try:
+                    players = fetch_nba_player_stats(projection_season)
+                    recent = fetch_nba_player_recent_stats(projection_season, 10)
+                    teams = fetch_nba_team_stats(projection_season)
+                    opponents = {}
+                    for game in espn:
+                        away, home = game.get("away", ""), game.get("home", "")
+                        if away and home:
+                            opponents[away] = home
+                            opponents[home] = away
+                    st.session_state.projections = build_player_projections(
+                        players, recent, teams, opponents
+                    )
+                    st.session_state.projection_season = projection_season
+                    st.session_state.projection_errors = errors
+                except Exception as e:
+                    st.session_state.projection_errors = [str(e)]
+                    st.session_state.projections = pd.DataFrame()
+            st.rerun()
+
+        projections = st.session_state.projections
+        if not projections.empty:
+            st.success(f"Utworzono {len(projections)} projekcji • sezon {st.session_state.get('projection_season','')}")
+            st.caption("Shortlista pokazuje maksymalnie 3 kandydatów na rynek. Projekcje są niekalibrowane i nie stanowią jeszcze prawdopodobieństwa trafienia linii.")
+            for market in ["PTS", "REB", "AST", "3PM"]:
+                market_df = projections[projections["Market"] == market].sort_values("Projection", ascending=False).head(3)
+                if market_df.empty:
+                    continue
+                st.markdown(f"#### {market} — kandydaci do dalszej analizy")
+                for _, candidate in market_df.iterrows():
+                    with st.expander(f"{candidate['Player']} ({candidate['Team']} vs {candidate['Opponent']}) • projekcja {candidate['Projection']}"):
+                        m1, m2, m3 = st.columns(3)
+                        m1.metric("Projekcja modelu", candidate["Projection"])
+                        m2.metric("Przewidywane minuty", candidate["Projected minutes"])
+                        m3.metric("Średnia sezonowa", candidate["Season avg"] if pd.notna(candidate["Season avg"]) else "NO DATA")
+                        st.write("**Dlaczego kandydat?** Projekcja łączy średnią sezonową z ostatnimi 10 meczami, skaluje produkcję do przewidywanych minut i uwzględnia dostępny współczynnik tempa. Dla punktów może dodatkowo zastosować ostrożną korektę ogólnej oceny defensywy rywala.")
+                        st.write("**Dane użyte przez model**")
+                        detail_cols = ["Season avg", "Recent avg", "Projected minutes", "Baseline", "Pace factor", "Opponent defense factor", "Data status", "Model note"]
+                        st.dataframe(pd.DataFrame([candidate[detail_cols]]), use_container_width=True, hide_index=True)
+            st.info("W tej wersji nie są jeszcze automatycznie korygowane minuty i usage na podstawie absencji. Tracking (potential assists, rebound chances, dokładne próby dopuszczane według stref) również nie jest dostępny w podłączonych źródłach. Te dane nie są zastępowane zgadywaniem.")
+        elif st.session_state.get("projection_errors"):
+            st.error("Nie udało się wygenerować projekcji: " + " | ".join(st.session_state.projection_errors))
 
 elif page == "Multi-Source Validation":
     hero("DATA GOVERNANCE", "MULTI-SOURCE VALIDATION", "Porównywanie tych samych faktów, a nie bezrefleksyjne sumowanie źródeł.")
