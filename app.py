@@ -5,6 +5,7 @@ import streamlit as st
 import requests
 
 import engine.sources as source_module
+from engine.budget import run_within_budget
 from engine.injuries import apply_availability, fetch_espn_injuries
 from engine.players import match_recent_to_espn
 from engine.projections import build_player_projections
@@ -14,6 +15,9 @@ from engine.teams import ESPN_TEAM_IDS, canonical_team_abbr, canonicalize_team_c
 fetch_espn_slate = getattr(source_module, "fetch_espn_slate", None)
 fetch_espn_player_baselines = getattr(source_module, "fetch_espn_player_baselines", None)
 season_for_date = getattr(source_module, "season_for_date", None)
+
+# Total time the scan waits for all NBA Stats tables together (they run in parallel).
+NBA_STATS_BUDGET_SECONDS = 45
 
 # ESPN team IDs and abbreviation normalisation live in engine/teams.py. The ID map
 # also repairs older cached slate adapters that omit away_id/home_id.
@@ -260,43 +264,35 @@ if games:
                             "unexpected_teams": unexpected_teams,
                             "team_counts": team_counts
                         }
-                        recent5 = pd.DataFrame()
-                        recent10 = pd.DataFrame()
-                        recent_errors = []
-                        recent_fetch = getattr(source_module, "fetch_nba_player_recent_stats", None)
-                        if recent_fetch is not None:
-                            try:
-                                with st.spinner("Pobieram statystyki z ostatnich 10 meczów..."):
-                                    recent10 = recent_fetch(season_year, last_n_games=10)
-                            except Exception as recent_exc:
-                                recent_errors.append("Ostatnie 10 meczów: " + str(recent_exc))
-                            try:
-                                with st.spinner("Pobieram statystyki z ostatnich 5 meczów..."):
-                                    recent5 = recent_fetch(season_year, last_n_games=5)
-                            except Exception as recent_exc:
-                                recent_errors.append("Ostatnie 5 meczów: " + str(recent_exc))
+                        # NBA Stats can be slow or unreachable from the cloud, so its four tables (form L10/L5,
+                        # team pace, opponent defence) are fetched in parallel under ONE shared time budget.
+                        # A miss means "no data" for that part, never a hanging scan.
+                        nba_labels = {"L10": "Ostatnie 10 meczów", "L5": "Ostatnie 5 meczów",
+                                      "TEAM": "Tempo drużyn", "OPP": "Obrona drużyn"}
+                        nba_jobs = {}
+                        for label, fn_name, fn_kwargs in [
+                            ("L10", "fetch_nba_player_recent_stats", {"last_n_games": 10}),
+                            ("L5", "fetch_nba_player_recent_stats", {"last_n_games": 5}),
+                            ("TEAM", "fetch_nba_team_stats", {}),
+                            ("OPP", "fetch_nba_team_opponent_stats", {}),
+                        ]:
+                            nba_fn = getattr(source_module, fn_name, None)
+                            if nba_fn is not None:
+                                nba_jobs[label] = (lambda nba_fn=nba_fn, fn_kwargs=fn_kwargs: nba_fn(season_year, **fn_kwargs))
+                        with st.spinner(f"Pobieram dane NBA Stats (forma, tempo, obrona) — limit {NBA_STATS_BUDGET_SECONDS} s..."):
+                            nba_data, nba_errors, nba_timings = run_within_budget(nba_jobs, NBA_STATS_BUDGET_SECONDS)
+                        st.session_state.nba_timings = nba_timings
+                        recent_errors = [f"{nba_labels[k]}: {v}" for k, v in nba_errors.items() if k in ("L10", "L5")]
+                        team_errors = [f"{nba_labels[k]}: {v}" for k, v in nba_errors.items() if k in ("TEAM", "OPP")]
+
                         # ESPN and NBA Stats use unrelated player IDs: re-key recent form onto ESPN IDs.
-                        recent5, match5 = match_recent_to_espn(players, recent5)
-                        recent10, match10 = match_recent_to_espn(players, recent10)
+                        recent5, match5 = match_recent_to_espn(players, nba_data.get("L5"))
+                        recent10, match10 = match_recent_to_espn(players, nba_data.get("L10"))
                         st.session_state.recent_match = {"L5": match5, "L10": match10}
 
                         # Team pace and opponent defence drive the pace and matchup corrections.
-                        team_errors = []
-                        team_stats = pd.DataFrame()
-                        opponent_stats = pd.DataFrame()
-                        team_fetch = getattr(source_module, "fetch_nba_team_stats", None)
-                        opponent_fetch = getattr(source_module, "fetch_nba_team_opponent_stats", None)
-                        with st.spinner("Pobieram tempo i obronę drużyn (NBA Stats)..."):
-                            try:
-                                if team_fetch is not None:
-                                    team_stats = canonicalize_team_column(team_fetch(season_year))
-                            except Exception as team_exc:
-                                team_errors.append("Tempo drużyn: " + str(team_exc))
-                            try:
-                                if opponent_fetch is not None:
-                                    opponent_stats = canonicalize_team_column(opponent_fetch(season_year))
-                            except Exception as opponent_exc:
-                                team_errors.append("Obrona drużyn: " + str(opponent_exc))
+                        team_stats = canonicalize_team_column(nba_data.get("TEAM"))
+                        opponent_stats = canonicalize_team_column(nba_data.get("OPP"))
                         st.session_state.team_data_errors = team_errors
                         st.session_state.team_stats_count = len(team_stats)
                         st.session_state.opponent_stats_count = len(opponent_stats)
@@ -339,6 +335,10 @@ if not projections.empty:
            else "Dane tempa/obrony drużyn nie zostały pobrane — korekty tempa i matchupu NIE są stosowane. ")
         + "Przesunięcia minut po absencjach kolegów nie są jeszcze modelowane (widoczna jest tylko lista nieobecnych)."
     )
+    if st.session_state.get("recent10_count", 0) == 0 and st.session_state.get("recent5_count", 0) == 0:
+        st.warning("Brak danych formy z ostatnich 5/10 meczów (NBA Stats nie odpowiedział w limicie "
+                   f"{NBA_STATS_BUDGET_SECONDS} s albo zawodnicy się nie dopasowali) — projekcje opierają się wyłącznie na "
+                   "średnich sezonowych ESPN. Pobieranie może dokończyć się w tle: kliknij „Generuj projekcje” ponownie za chwilę.")
     if inj_meta.get("status") != "OK":
         st.error("Feed kontuzji ESPN jest niedostępny — status dostępności zawodników jest NIEZNANY (NO DATA). "
                  "Nie traktuj żadnej rekomendacji jako potwierdzonej, dopóki nie sprawdzisz oficjalnego injury reportu NBA. "
@@ -373,6 +373,9 @@ if not projections.empty:
             st.write(f"**Dane drużyn z NBA Stats:** tempo: {st.session_state.get('team_stats_count', 0)} drużyn · obrona rywali: {st.session_state.get('opponent_stats_count', 0)} drużyn")
             for team_error in st.session_state.get("team_data_errors", []):
                 st.warning("Dane drużyn niedostępne: " + str(team_error))
+            timings = st.session_state.get("nba_timings") or {}
+            if timings:
+                st.write("**Czas odpowiedzi NBA Stats (s):** " + " · ".join(f"{k}: {v}" for k, v in sorted(timings.items())))
             if inj_meta:
                 st.write(f"**Kontuzje:** status feedu {inj_meta.get('status', '?')} · wpisów: {inj_meta.get('rows', 0)}")
             st.write("**Drużyny oczekiwane z terminarza:** " + ", ".join(dq.get("expected_teams", [])))

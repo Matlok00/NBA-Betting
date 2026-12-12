@@ -110,6 +110,36 @@ def test_full_flow_excludes_injured_player_and_applies_form_and_matchup(patched)
     assert "LeBron James" in row["Absent teammates"]
 
 
+def test_hanging_nba_stats_does_not_block_projections(patched):
+    import time
+
+    import engine.budget as budget
+    import engine.injuries as injuries
+
+    original = budget.run_within_budget
+    patched.setattr(budget, "run_within_budget", lambda jobs, seconds: original(jobs, 0.5))
+    patched.setattr(injuries, "fetch_espn_injuries", lambda: (
+        pd.DataFrame(columns=injuries.COLUMNS), {"status": "OK", "fetched_at": "t", "rows": 0, "error": ""}))
+
+    def hang(*args, **kwargs):
+        time.sleep(4)
+        return pd.DataFrame()
+
+    for name in ("fetch_nba_player_recent_stats", "fetch_nba_team_stats", "fetch_nba_team_opponent_stats"):
+        patched.setattr(sources, name, hang)
+
+    started = time.monotonic()
+    at = run_scan(None)
+    assert time.monotonic() - started < 3.5            # did not wait for the 4 s hang
+    assert not at.exception, [e.value for e in at.exception]
+    proj = at.session_state["projections"]
+    assert not proj.empty                              # projections are still produced from ESPN season data
+    assert set(proj["Data status"]) == {"SEASON BASELINE ONLY"}
+    assert set(proj["Matchup factor"]) == {"NOT APPLIED"}
+    warnings = " ".join(w.value for w in at.warning)
+    assert "Brak danych formy" in warnings and "NIE są stosowane" in warnings
+
+
 def test_injury_feed_outage_is_loud_and_does_not_mark_players_healthy(patched):
     import engine.injuries as injuries
     patched.setattr(injuries, "fetch_espn_injuries", lambda: (
