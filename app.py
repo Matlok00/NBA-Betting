@@ -248,18 +248,56 @@ projections=st.session_state.projections
 if not projections.empty:
     st.success(f"Utworzono {len(projections)} projekcji dla {st.session_state.player_count} zawodników.")
     st.warning("Wersja ESPN-first: projekcje bazowe. Ostatnie 10 meczów, matchup defensywny i wpływ absencji nie są jeszcze uwzględnione, jeśli źródło ich nie dostarczyło.")
-    for market in ["PTS","REB","AST","3PM"]:
-        subset=projections[projections["Market"]==market].sort_values("Projection",ascending=False).head(8)
-        if subset.empty: continue
-        st.subheader(market+" • kandydaci")
-        for _,p in subset.iterrows():
-            st.markdown(f"**{p['Player']} ({p['Team']}) vs {p['Opponent']}**")
-            a,b,c=st.columns(3)
-            a.metric("Projekcja",round(float(p["Projection"]),1))
-            b.metric("Minuty",p["Projected minutes"])
-            c.metric("Średnia sezonowa",p["Season avg"] if pd.notna(p["Season avg"]) else "NO DATA")
-            with st.expander("Szczegóły modelu"):
-                st.dataframe(pd.DataFrame([p]),use_container_width=True,hide_index=True)
+
+    market_labels = {
+        "PTS": "Punkty (PTS)",
+        "REB": "Zbiórki (REB)",
+        "AST": "Asysty (AST)",
+        "3PM": "Celne rzuty za 3 (3PM)"
+    }
+    st.info("Wyróżnienie oznacza najwyższe projekcje w danym rynku — to lista do sprawdzenia, a nie potwierdzony value bet. Do oceny zakładu potrzebna jest linia i kurs bukmachera.")
+
+    for market in ["PTS", "REB", "AST", "3PM"]:
+        subset = projections[projections["Market"] == market].sort_values("Projection", ascending=False).head(8)
+        if subset.empty:
+            continue
+        st.subheader(market_labels.get(market, market))
+        for rank, (_, p) in enumerate(subset.iterrows(), start=1):
+            player_name = str(p.get("Player", "Unknown"))
+            team_name = str(p.get("Team", ""))
+            opponent_name = str(p.get("Opponent", ""))
+            st.markdown(f"**{player_name} ({team_name}) vs {opponent_name}**")
+            if rank <= 3:
+                st.markdown(f":orange[★ WYSOKA PROJEKCJA — miejsce {rank} wśród pokazanych zawodników]")
+            a, b, c = st.columns(3)
+            a.metric("Projekcja: " + market_labels.get(market, market), round(float(p["Projection"]), 1))
+            b.metric("Przewidywane minuty", p["Projected minutes"])
+            c.metric("Średnia sezonowa: " + market, p["Season avg"] if pd.notna(p["Season avg"]) else "NO DATA")
+            with st.expander("Pełne statystyki i szczegóły modelu"):
+                st.write("**Statystyka, której dotyczy projekcja:** " + market_labels.get(market, market))
+                st.write("**Dane zawodnika i obliczenia dostępne w modelu:**")
+                detail = p.to_dict()
+                detail_labels = {
+                    "Season avg": "Średnia sezonowa dla tego rynku",
+                    "Recent avg": "Średnia z ostatnich meczów (jeśli dostępna)",
+                    "Projected minutes": "Przewidywane minuty",
+                    "Baseline": "Projekcja bazowa przed korektami",
+                    "Projected FGA": "Przewidywane próby rzutów z gry",
+                    "Projected 3PA": "Przewidywane próby za 3",
+                    "Projected FTA": "Przewidywane próby wolnych",
+                    "2P%": "Skuteczność za 2",
+                    "3P%": "Skuteczność za 3",
+                    "FT%": "Skuteczność wolnych",
+                    "Pace factor": "Korekta tempa",
+                    "Opponent allowed avg": "Średnia statystyka dopuszczana przez rywala",
+                    "Matchup factor": "Korekta matchupowa",
+                    "Projection": "Końcowa projekcja",
+                    "Data status": "Jakość i kompletność danych",
+                    "Model note": "Ograniczenia modelu"
+                }
+                readable = {detail_labels.get(k, k): v for k, v in detail.items()}
+                st.dataframe(pd.DataFrame([readable]), use_container_width=True, hide_index=True)
+                st.caption("NO DATA / NOT APPLIED oznacza, że model nie otrzymał odpowiedniej danej i nie zastosował tej korekty. Nie zastępuje braków zgadywaniem.")
 elif st.session_state.get("generation_attempted"):
     st.error("Generowanie nie utworzyło projekcji. Szczegóły diagnostyczne poniżej.")
     st.write(f"**Drużyny do pobrania:** {st.session_state.get('team_id_count',0)} · **Zawodnicy pobrani z ESPN:** {st.session_state.get('player_count',0)}")
