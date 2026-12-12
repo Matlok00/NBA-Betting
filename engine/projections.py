@@ -61,6 +61,8 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
         recent = recent_lookup.get(pid, {})
         team = str(player.get("TEAM_ABBREVIATION", ""))
         opponent = opponent_by_team.get(team, "")
+        if opponent_by_team and team not in opponent_by_team:
+            continue
         team_row = team_lookup.get(team, {})
         opp_row = team_lookup.get(str(opponent), {})
 
