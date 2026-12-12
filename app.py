@@ -59,16 +59,19 @@ def fetch_injuries_cached():
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_espn_player_baselines(team_ids, season_year):
-    rows, errors = [], []
+    """Fetch roster and per-game stats with bounded parallelism and hard time limits."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     headers = {"User-Agent": "Mozilla/5.0 NBA-EDGE-ENGINE"}
+    errors = []
+    unique_team_ids = list(dict.fromkeys(str(x) for x in team_ids if x))
 
     def get_json(url, params=None):
-        response = requests.get(url, params=params, headers=headers, timeout=25)
+        response = requests.get(url, params=params, headers=headers, timeout=(4, 9))
         response.raise_for_status()
         return response.json()
 
     def parse_stats(payload):
-        # Use the per-game averages category only; totals are not projections.
         out = {}
         aliases = {
             'gamesplayed':'GP', 'avgminutes':'MIN', 'minutes':'MIN',
@@ -81,80 +84,96 @@ def fetch_espn_player_baselines(team_ids, season_year):
             'avgfreethrowsattempted':'FTA', 'freethrowsattempted':'FTA',
             'avgsteals':'STL', 'steals':'STL', 'avgblocks':'BLK', 'blocks':'BLK',
             'gp':'GP', 'min':'MIN', 'pts':'PTS', 'reb':'REB', 'ast':'AST',
-            'fgm':'FGM', 'fga':'FGA', 'fg3m':'FG3M', 'fg3a':'FG3A', 'ftm':'FTM', 'fta':'FTA'
+            'fgm':'FGM', 'fga':'FGA', 'fg3m':'FG3M', 'fg3a':'FG3A',
+            '3ptm':'FG3M', '3pm':'FG3M', '3pta':'FG3A', '3pa':'FG3A',
+            'ftm':'FTM', 'fta':'FTA'
         }
         def put(label, raw):
-            key = str(label).strip().lower().replace(' ', '').replace('_', '')
+            key = str(label).strip().lower().replace(' ', '').replace('_', '').replace('-', '')
             target = aliases.get(key)
             if target and raw is not None:
-                try: out[target] = float(str(raw).replace(',', ''))
-                except (TypeError, ValueError): pass
-        categories = payload.get('categories') or payload.get('statCategories') or []
-        for category in categories:
+                try:
+                    out[target] = float(str(raw).replace(',', ''))
+                except (TypeError, ValueError):
+                    pass
+        for category in payload.get('categories') or payload.get('statCategories') or []:
             category_name = str(category.get('name', '')).strip().lower()
             if category_name not in ('averages', 'average', 'per game'):
                 continue
-            stat_names = category.get('names') or []
+            names = category.get('names') or []
             statistics = category.get('statistics') or []
-            if isinstance(statistics, dict): statistics = [statistics]
-            for stat_block in statistics:
-                for label, raw in zip(stat_names, stat_block.get('stats') or []):
+            if isinstance(statistics, dict):
+                statistics = [statistics]
+            for block in statistics:
+                for label, raw in zip(names, block.get('stats') or []):
                     put(label, raw)
-        direct = payload.get('statistics')
-        if not out and isinstance(direct, dict):
-            for label, raw in zip(direct.get('names') or direct.get('labels') or [],
-                                  direct.get('values') or direct.get('displayValues') or []):
-                put(label, raw)
         return out
 
-    for team_id in dict.fromkeys(str(x) for x in team_ids if x):
-        try:
-            roster = get_json(f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{team_id}/roster")
-            team_abbr = (roster.get("team") or {}).get("abbreviation", "")
-            # NBA roster payload has a flat athletes[] array. Do not recursively
-            # collect every nested id: that captures unrelated IDs (e.g. position IDs).
-            athletes = roster.get("athletes") or []
-            if not athletes:
-                errors.append(f"Team {team_id}: roster nie zawiera tablicy athletes.")
-                continue
+    def fetch_roster(team_id):
+        roster = get_json(f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{team_id}/roster")
+        team_abbr = (roster.get("team") or {}).get("abbreviation", "")
+        athletes = roster.get("athletes") or []
+        found = []
+        for athlete in athletes:
+            pid = str(athlete.get("id") or "").strip()
+            name = athlete.get("fullName") or athlete.get("displayName") or athlete.get("name")
+            if pid and name:
+                found.append((pid, name, canonical_team_abbr(team_abbr)))
+        if not athletes:
+            raise ValueError("roster nie zawiera tablicy athletes")
+        return found
 
-            for athlete in athletes:
-                pid = str(athlete.get("id") or "").strip()
-                name = athlete.get("fullName") or athlete.get("displayName") or athlete.get("name")
-                if not pid or not name:
-                    continue
-                try:
-                    # ESPN season parameter is the season-ending year (2027 for 2026-27).
-                    season_start = int(str(season_year).split("-")[0])
-                    end_year = season_start + 1 if "-" in str(season_year) else season_start + 1
-                    url = f"https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{pid}/stats"
-                    try:
-                        payload = get_json(url, {"season": end_year})
-                    except requests.HTTPError:
-                        # Current-season default is a safe fallback if the explicit split is unavailable.
-                        payload = get_json(url)
-                    stats = parse_stats(payload)
-                    if not any(k in stats for k in ("PTS", "REB", "AST", "MIN")):
-                        continue
-                    limits = {"MIN": 60, "PTS": 70, "REB": 40, "AST": 30, "FGM": 30, "FGA": 50, "FG3M": 20, "FG3A": 35, "FTM": 30, "FTA": 40}
-                    invalid = [k for k, limit in limits.items() if stats.get(k) is not None and stats[k] > limit]
-                    if invalid:
-                        errors.append(f"{name} (ESPN ID {pid}): odrzucono nierealistyczne wartości per-game: " + ", ".join(f"{k}={stats[k]}" for k in invalid))
-                        continue
-                    rows.append({
-                        "PLAYER_ID": pid,
-                        "PLAYER_NAME": name,
-                        "TEAM_ABBREVIATION": canonical_team_abbr(team_abbr),
-                        "GP": stats.get("GP", 0),
-                        **stats
-                    })
-                except Exception as exc:
-                    errors.append(f"{name} (ESPN ID {pid}): {type(exc).__name__}: {exc}")
+    # Fetch all team rosters concurrently; no serial 25-second wait per team.
+    athletes = []
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(unique_team_ids)))) as pool:
+        futures = {pool.submit(fetch_roster, tid): tid for tid in unique_team_ids}
+        for future in as_completed(futures):
+            tid = futures[future]
+            try:
+                athletes.extend(future.result())
+            except Exception as exc:
+                errors.append(f"Team {tid}: {type(exc).__name__}: {exc}")
+
+    season_start = int(str(season_year).split("-")[0])
+    end_year = season_start + 1
+
+    def fetch_player(item):
+        pid, name, team_abbr = item
+        url = f"https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{pid}/stats"
+        try:
+            try:
+                payload = get_json(url, {"season": end_year})
+            except requests.HTTPError:
+                payload = get_json(url)
+            stats = parse_stats(payload)
+            if not any(k in stats for k in ("PTS", "REB", "AST", "MIN")):
+                return None, f"{name} (ESPN ID {pid}): brak statystyk per-game."
+            limits = {"MIN": 60, "PTS": 70, "REB": 40, "AST": 30, "FGM": 30,
+                      "FGA": 50, "FG3M": 20, "FG3A": 35, "FTM": 30, "FTA": 40}
+            invalid = [k for k, limit in limits.items() if stats.get(k) is not None and stats[k] > limit]
+            if invalid:
+                return None, f"{name} (ESPN ID {pid}): odrzucono nierealistyczne wartości: " + ", ".join(invalid)
+            return ({
+                "PLAYER_ID": pid, "PLAYER_NAME": name, "TEAM_ABBREVIATION": team_abbr,
+                "GP": stats.get("GP", 0), **stats
+            }, None)
         except Exception as exc:
-            errors.append(f"Team {team_id}: {type(exc).__name__}: {exc}")
+            return None, f"{name} (ESPN ID {pid}): {type(exc).__name__}: {exc}"
+
+    rows = []
+    # Player endpoints are the slow part: bounded concurrency reduces a multi-minute
+    # serial scan to a short batch while each HTTP request has a strict connect/read timeout.
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        futures = [pool.submit(fetch_player, item) for item in athletes]
+        for future in as_completed(futures):
+            row, error = future.result()
+            if row is not None:
+                rows.append(row)
+            if error:
+                errors.append(error)
 
     frame = pd.DataFrame(rows)
-    for col in ["MIN","PTS","REB","AST","FGM","FGA","FG3M","FG3A","FTM","FTA"]:
+    for col in ["MIN", "PTS", "REB", "AST", "FGM", "FGA", "FG3M", "FG3A", "FTM", "FTA"]:
         if col not in frame.columns:
             frame[col] = pd.NA
     return frame, errors
