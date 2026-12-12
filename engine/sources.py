@@ -165,6 +165,121 @@ def fetch_nba_team_opponent_stats(season):
     return df[keep]
 
 
+
+
+def _parse_espn_gamelog_payload(payload, player_id, player_name, team_abbr, last_n_games):
+    """Parse ESPN Web API v3 NBA athlete gamelog into a per-game stat average row."""
+    labels = payload.get("labels") or payload.get("names") or []
+    label_keys = [str(x).strip().upper() for x in labels]
+    event_rows = []
+    events = payload.get("events")
+    if isinstance(events, list):
+        event_rows = [(event, event.get("stats") or []) for event in events if isinstance(event, dict)]
+    elif isinstance(events, dict):
+        for season_type in payload.get("seasonTypes") or []:
+            display = str(season_type.get("displayName", "")).lower()
+            if display and "regular" not in display:
+                continue
+            for category in season_type.get("categories") or []:
+                for item in category.get("events") or []:
+                    event_id = str(item.get("eventId", ""))
+                    event_rows.append((events.get(event_id, {}), item.get("stats") or []))
+
+    parsed = []
+    aliases = {
+        "MIN": "MIN", "MINUTES": "MIN", "REB": "REB", "REBOUNDS": "REB",
+        "AST": "AST", "ASSISTS": "AST", "STL": "STL", "STEALS": "STL",
+        "BLK": "BLK", "BLOCKS": "BLK", "PTS": "PTS", "POINTS": "PTS",
+        "FG": "FG", "3PT": "3PT", "3P": "3PT", "FT": "FT",
+    }
+    for event, raw_stats in event_rows:
+        if not isinstance(raw_stats, (list, tuple)) or not raw_stats:
+            continue
+        row_labels = label_keys[-len(raw_stats):]
+        if len(row_labels) != len(raw_stats):
+            continue
+        values = {}
+        for label, raw in zip(row_labels, raw_stats):
+            key = aliases.get(label)
+            try:
+                if key in ("FG", "3PT", "FT"):
+                    made, attempted = str(raw).split("-", 1)
+                    values[key + "M"] = float(made)
+                    values[key + "A"] = float(attempted)
+                elif key:
+                    values[key] = float(str(raw).replace(",", ""))
+            except (TypeError, ValueError):
+                continue
+        if values.get("MIN", 0) <= 0:
+            continue
+        parsed.append({"date": event.get("date") or event.get("gameDate") or "", **values})
+
+    parsed.sort(key=lambda x: str(x.get("date", "")), reverse=True)
+    parsed = parsed[:max(1, int(last_n_games))]
+    if not parsed:
+        return None
+
+    stats = ["MIN", "PTS", "REB", "AST", "STL", "BLK", "FGM", "FGA",
+             "3PTM", "3PTA", "FTM", "FTA"]
+    out = {"PLAYER_ID": str(player_id), "PLAYER_NAME": player_name,
+           "TEAM_ABBREVIATION": team_abbr, "GP": len(parsed)}
+    for stat in stats:
+        vals = [row[stat] for row in parsed if stat in row]
+        out[{"3PTM": "FG3M", "3PTA": "FG3A"}.get(stat, stat)] = (
+            sum(vals) / len(vals) if vals else pd.NA
+        )
+    return out
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_espn_player_recent_form(player_records, season_year, max_workers=24, budget_seconds=24):
+    """Fetch ESPN per-player game logs as fallback for NBA Stats L5/L10 failures."""
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    season_end_year = int(str(season_year).split("-")[0]) + 1
+    records = list(player_records or [])
+    if not records:
+        return pd.DataFrame(), pd.DataFrame(), {"requested": 0, "received": 0, "timed_out": 0, "errors": []}
+
+    def fetch_one(record):
+        player_id, name, team = record
+        url = f"https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{player_id}/gamelog"
+        response = requests.get(
+            url, params={"season": season_end_year, "seasontype": 2},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/1.1)"},
+            timeout=(3, 8)
+        )
+        response.raise_for_status()
+        payload = response.json()
+        return (
+            _parse_espn_gamelog_payload(payload, player_id, name, team, 5),
+            _parse_espn_gamelog_payload(payload, player_id, name, team, 10)
+        )
+
+    rows5, rows10, errors = [], [], []
+    pool = ThreadPoolExecutor(max_workers=max(1, min(int(max_workers), 32)))
+    futures = {pool.submit(fetch_one, record): record for record in records}
+    done, pending = wait(futures, timeout=max(1, int(budget_seconds)))
+    for future in done:
+        record = futures[future]
+        try:
+            row5, row10 = future.result()
+            if row5:
+                rows5.append(row5)
+            if row10:
+                rows10.append(row10)
+        except Exception as exc:
+            errors.append(f"{record[1]} ({record[0]}): {type(exc).__name__}: {exc}")
+    for future in pending:
+        future.cancel()
+    pool.shutdown(wait=False, cancel_futures=True)
+    return (
+        pd.DataFrame(rows5), pd.DataFrame(rows10),
+        {"requested": len(records), "received": len(rows10),
+         "timed_out": len(pending), "errors": errors[:20]}
+    )
+
+
 # ESPN roster/stat parsing is implemented in app.py for the mobile MVP.
 # Keep this adapter available for other imports, using the same validated ESPN response shape.
 ESPN_WEB = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba"
