@@ -202,7 +202,7 @@ def fetch_espn_player_baselines(team_ids, season_year):
                 if not pid: continue
                 try:
                     url=f"{ESPN_WEB}/athletes/{pid}/stats"
-                    try: payload=get_json(url,{"season":int(str(season_year).split("-")[-1])})
+                    try: payload=get_json(url,{"season":(int(str(season_year).split("-")[0]) + 1)})
                     except requests.HTTPError: payload=get_json(url)
                     values=parse(payload)
                     if any(k in values for k in ("MIN","PTS","REB","AST")):
