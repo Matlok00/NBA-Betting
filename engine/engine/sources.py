@@ -1,0 +1,105 @@
+import io
+import re
+import requests
+import pandas as pd
+import streamlit as st
+from datetime import date
+
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/1.1)"}
+ESPN_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
+NBA_SCOREBOARD = "https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json"
+
+def _get(url, params=None, timeout=20):
+    r = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
+    r.raise_for_status()
+    return r
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_espn_slate(date_yyyymmdd):
+    data = _get(ESPN_SCOREBOARD, {"dates": date_yyyymmdd}).json()
+    rows = []
+    for event in data.get("events", []):
+        comp = (event.get("competitions") or [{}])[0]
+        teams = comp.get("competitors", [])
+        home = next((t for t in teams if t.get("homeAway") == "home"), {})
+        away = next((t for t in teams if t.get("homeAway") == "away"), {})
+        rows.append({
+            "away": away.get("team",{}).get("abbreviation",""),
+            "home": home.get("team",{}).get("abbreviation",""),
+            "status": event.get("status",{}).get("type",{}).get("detail",""),
+            "start": event.get("date",""),
+            "source": "ESPN"
+        })
+    return rows
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_nba_scoreboard(day: date):
+    # NBA's live scoreboard endpoint represents the current date; it cannot reliably query arbitrary historic/future dates.
+    # We therefore only use it for the current local/UTC date and mark unsupported dates unavailable.
+    from datetime import datetime, timezone
+    utc_day = datetime.now(timezone.utc).date()
+    if day != utc_day:
+        raise RuntimeError("Oficjalny live scoreboard NBA obsługuje bieżącą datę. Dla innych dat brak drugiego feedu scoreboard w tym adapterze.")
+    payload = _get(NBA_SCOREBOARD).json()
+    games = payload.get("scoreboard", {}).get("games", [])
+    rows = []
+    for g in games:
+        rows.append({
+            "away": g.get("awayTeam",{}).get("teamTricode",""),
+            "home": g.get("homeTeam",{}).get("teamTricode",""),
+            "status": g.get("gameStatusText",""),
+            "start": g.get("gameTimeUTC",""),
+            "source": "NBA Stats"
+        })
+    return rows
+
+def season_for_date(day):
+    y = day.year
+    # NBA season begins in autumn; Dec 2026 belongs to 2026-27.
+    start = y if day.month >= 10 else y - 1
+    return f"{start}-{str(start+1)[-2:]}"
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_nba_player_stats(season):
+    from nba_api.stats.endpoints import leaguedashplayerstats
+    df = leaguedashplayerstats.LeagueDashPlayerStats(
+        season=season, per_mode_detailed="PerGame", measure_type_detailed_defense="Base"
+    ).get_data_frames()[0]
+    keep = [c for c in ["PLAYER_NAME","TEAM_ABBREVIATION","GP","MIN","PTS","REB","AST","FG3M","FG3A","FGA","FTA","TOV","USG_PCT"] if c in df.columns]
+    return df[keep].sort_values("MIN", ascending=False)
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_nba_team_stats(season):
+    from nba_api.stats.endpoints import leaguedashteamstats
+    df = leaguedashteamstats.LeagueDashTeamStats(
+        season=season, per_mode_detailed="PerGame", measure_type_detailed_defense="Advanced"
+    ).get_data_frames()[0]
+    keep = [c for c in ["TEAM_NAME","TEAM_ABBREVIATION","GP","PACE","OFF_RATING","DEF_RATING","NET_RATING","AST_PCT","REB_PCT","EFG_PCT"] if c in df.columns]
+    return df[keep].sort_values("NET_RATING", ascending=False)
+
+def fetch_official_injury_report():
+    """
+    Best-effort official PDF discovery. NBA's public report filenames are date/time-stamped
+    and can change. If discovery/parsing fails, return UNAVAILABLE rather than guessing.
+    """
+    urls = [
+        "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-12_06_00PM.pdf",
+        "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-12_05_00PM.pdf",
+    ]
+    errors = []
+    for url in urls:
+        try:
+            r = _get(url, timeout=15)
+            if r.headers.get("content-type","").lower().find("pdf") < 0 and not r.content.startswith(b"%PDF"):
+                continue
+            import pdfplumber
+            rows = []
+            with pdfplumber.open(io.BytesIO(r.content)) as pdf:
+                text = "\n".join(p.extract_text() or "" for p in pdf.pages)
+            for line in text.splitlines():
+                if any(s in line.upper() for s in ["OUT","QUESTIONABLE","DOUBTFUL","PROBABLE"]):
+                    rows.append({"Report line": line[:300]})
+            return {"rows": rows, "status": "PARTIALLY VERIFIED", "detail": "Pobrano oficjalny PDF NBA. Parser tekstu może nie odczytać wszystkich tabel; zweryfikuj raport źródłowy.", "url": url}
+        except Exception as e:
+            errors.append(str(e))
+    return {"rows": [], "status": "UNAVAILABLE", "detail": "Nie udało się odnaleźć/pobrać aktualnego oficjalnego PDF. Nie użyto zastępczych statusów. " + " | ".join(errors[:2])}
