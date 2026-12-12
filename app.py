@@ -122,7 +122,8 @@ def fetch_espn_player_baselines(team_ids, season_year):
                     continue
                 try:
                     # ESPN season parameter is the season-ending year (2027 for 2026-27).
-                    end_year = int(str(season_year).split("-")[-1])
+                    season_start = int(str(season_year).split("-")[0])
+                    end_year = season_start + 1 if "-" in str(season_year) else season_start + 1
                     url = f"https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{pid}/stats"
                     try:
                         payload = get_json(url, {"season": end_year})
@@ -216,7 +217,7 @@ if games:
         st.session_state.team_id_count=len(team_ids)
         st.session_state.team_ids_debug=team_ids
         st.session_state.unresolved_teams=[f"{g.get('away','?')} / {g.get('home','?')}" for g in games if not g.get("away_id") or not g.get("home_id")]
-        season_year=season_for_date(game_date).split("-")[0]
+        season_year=season_for_date(game_date)
         if not team_ids:
             st.session_state.source_errors=["Nie udało się rozpoznać identyfikatorów ESPN dla wszystkich drużyn. Nierozpoznane mecze: "+", ".join(st.session_state.get("unresolved_teams",[]))]
             st.session_state.player_count=0
