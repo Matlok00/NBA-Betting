@@ -113,7 +113,7 @@ def fetch_nba_player_recent_stats(season, last_n_games=10):
         season=season, last_n_games=last_n_games, per_mode_detailed="PerGame",
         measure_type_detailed_defense="Base"
     ).get_data_frames()[0]
-    keep = [c for c in ["PLAYER_ID","PLAYER_NAME","TEAM_ABBREVIATION","GP","MIN","PTS","REB","AST","FG3M","FG3A","FGA","FTA","TOV","USG_PCT"] if c in df.columns]
+    keep = [c for c in ["PLAYER_ID","PLAYER_NAME","TEAM_ABBREVIATION","GP","MIN","PTS","REB","AST","FGM","FGA","FG_PCT","FG3M","FG3A","FG3_PCT","FTM","FTA","FT_PCT","TOV","USG_PCT"] if c in df.columns]
     return df[keep]
 
 
