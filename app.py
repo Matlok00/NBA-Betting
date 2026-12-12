@@ -28,6 +28,7 @@ season_for_date = getattr(source_module, "season_for_date", None)
 
 # Total time the scan waits for all NBA Stats tables together (they run in parallel).
 NBA_STATS_BUDGET_SECONDS = 45
+NBA_STATS_SOURCE_VERSION = getattr(source_module, "NBA_STATS_ADAPTER_VERSION", "UNKNOWN")
 
 # ESPN team IDs and abbreviation normalisation live in engine/teams.py. The ID map
 # also repairs older cached slate adapters that omit away_id/home_id.
@@ -204,7 +205,7 @@ def stamp():
     return datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%Y-%m-%d %H:%M:%S %Z")
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 2.2 • ESPN-first • dopasowanie graczy • kontuzje • import-safe")
+st.caption("Build 2.4 • ESPN-first • bounded NBA Stats • kontrola jakości • import-safe")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -368,10 +369,15 @@ if not projections.empty:
            else "Dane tempa/obrony drużyn nie zostały pobrane — korekty tempa i matchupu NIE są stosowane. ")
         + "Model nie uwzględnia jeszcze automatycznej redystrybucji minut po absencjach ani danych trackingowych."
     )
-    if st.session_state.get("recent10_count", 0) == 0 and st.session_state.get("recent5_count", 0) == 0:
-        st.warning("Brak danych formy z ostatnich 5/10 meczów (NBA Stats nie odpowiedział w limicie "
-                   f"{NBA_STATS_BUDGET_SECONDS} s albo zawodnicy się nie dopasowali) — projekcje opierają się wyłącznie na "
-                   "średnich sezonowych ESPN. Pobieranie może dokończyć się w tle: kliknij „Generuj projekcje” ponownie za chwilę.")
+    recent5_n = st.session_state.get("recent5_count", 0)
+    recent10_n = st.session_state.get("recent10_count", 0)
+    if recent10_n == 0 and recent5_n == 0:
+        st.warning("Brak dopasowanych danych L5/L10 — projekcje opierają się na bazie sezonowej ESPN. "
+                   "NBA Stats ma teraz ograniczone do dwóch prób po 18 s, aby nie pozostawiać długich zapytań w tle. "
+                   "Sprawdź szczegóły w „Kontroli jakości pobranych danych”.")
+    elif recent10_n == 0 or recent5_n == 0:
+        st.info(f"Forma częściowo dostępna: L5={recent5_n} zawodników, L10={recent10_n} zawodników. "
+                "Brakujący zakres nie jest uzupełniany fikcyjnymi wartościami.")
     if inj_meta.get("status") != "OK":
         st.error("Feed kontuzji ESPN jest niedostępny — status dostępności zawodników jest NIEZNANY (NO DATA). "
                  "Nie traktuj żadnej rekomendacji jako potwierdzonej, dopóki nie sprawdzisz oficjalnego injury reportu NBA. "
@@ -394,7 +400,8 @@ if not projections.empty:
                 st.warning("Dane wymagają kontroli — część rekordów jest zduplikowana lub niekompletna.")
             else:
                 st.success("Podstawowe kontrole kompletności przeszły pomyślnie. Nie jest to jeszcze niezależna weryfikacja statystyk ESPN.")
-            st.write("**Rekordy formy pobrane z NBA Stats:** ostatnie 5: " + str(st.session_state.get("recent5_count", 0)) + " · ostatnie 10: " + str(st.session_state.get("recent10_count", 0)))
+            st.write("**Rekordy formy pobrane i dopasowane z NBA Stats:** ostatnie 5: " + str(st.session_state.get("recent5_count", 0)) + " · ostatnie 10: " + str(st.session_state.get("recent10_count", 0)))
+            st.caption("Adapter NBA Stats: " + str(NBA_STATS_SOURCE_VERSION) + " · wspólny limit skanu: " + str(NBA_STATS_BUDGET_SECONDS) + " s.")
             for recent_error in st.session_state.get("recent_errors", []):
                 st.warning("Forma niedostępna: " + str(recent_error))
             for label, report in (st.session_state.get("recent_match") or {}).items():
