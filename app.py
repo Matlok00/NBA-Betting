@@ -317,6 +317,9 @@ if not projections.empty:
                 st.warning("Dane wymagają kontroli — część rekordów jest zduplikowana lub niekompletna.")
             else:
                 st.success("Podstawowe kontrole kompletności przeszły pomyślnie. Nie jest to jeszcze niezależna weryfikacja statystyk ESPN.")
+            st.write("**Rekordy formy pobrane z NBA Stats:** ostatnie 5: " + str(st.session_state.get("recent5_count", 0)) + " · ostatnie 10: " + str(st.session_state.get("recent10_count", 0)))
+            for recent_error in st.session_state.get("recent_errors", []):
+                st.warning("Forma niedostępna: " + str(recent_error))
             st.write("**Drużyny oczekiwane z terminarza:** " + ", ".join(dq.get("expected_teams", [])))
             st.write("**Drużyny znalezione w rosterach:** " + ", ".join(dq.get("found_teams", [])))
             if dq.get("missing_teams"):
