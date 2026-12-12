@@ -12,6 +12,33 @@ fetch_espn_slate = getattr(source_module, "fetch_espn_slate", None)
 fetch_espn_player_baselines = getattr(source_module, "fetch_espn_player_baselines", None)
 season_for_date = getattr(source_module, "season_for_date", None)
 
+# ESPN team IDs are stable. This local map also repairs older cached slate adapters
+# that return team abbreviations but omit away_id/home_id.
+ESPN_TEAM_IDS = {
+    "ATL":"1","BOS":"2","BKN":"17","CHA":"30","CHI":"4","CLE":"5",
+    "DAL":"6","DEN":"7","DET":"8","GSW":"9","HOU":"10","IND":"11",
+    "LAC":"12","LAL":"13","MEM":"29","MIA":"14","MIL":"15","MIN":"16",
+    "NOP":"3","NYK":"18","OKC":"25","ORL":"19","PHI":"20","PHX":"21",
+    "POR":"22","SAC":"23","SAS":"24","TOR":"28","UTA":"26","WAS":"27"
+}
+
+def resolve_team_id(game, side):
+    direct = game.get(f"{side}_id")
+    if direct:
+        return str(direct)
+    abbr = str(game.get(side, "")).upper().strip()
+    return ESPN_TEAM_IDS.get(abbr, "")
+
+def ensure_slate_team_ids(games):
+    fixed = []
+    for original in games or []:
+        game = dict(original)
+        game["away_id"] = resolve_team_id(game, "away")
+        game["home_id"] = resolve_team_id(game, "home")
+        fixed.append(game)
+    return fixed
+
+
 
 # Local fallback: keep the app independent of a stale cached engine.sources module.
 if fetch_espn_player_baselines is None:
@@ -110,7 +137,7 @@ if "generation_attempted" not in st.session_state: st.session_state.generation_a
 
 if st.button("⚡ SKANUJ CAŁĄ KOLEJKĘ",use_container_width=True):
     try:
-        st.session_state.games=fetch_espn_slate(game_date.strftime("%Y%m%d"))
+        st.session_state.games=ensure_slate_team_ids(fetch_espn_slate(game_date.strftime("%Y%m%d")))
         st.session_state.projections=pd.DataFrame()
         st.session_state.generation_attempted=False
         st.session_state.source_errors=[]
@@ -136,9 +163,11 @@ if games:
             team_ids.extend([game.get("away_id"),game.get("home_id")])
         team_ids=list(dict.fromkeys(str(x) for x in team_ids if x))
         st.session_state.team_id_count=len(team_ids)
+        st.session_state.team_ids_debug=team_ids
+        st.session_state.unresolved_teams=[f"{g.get('away','?')} / {g.get('home','?')}" for g in games if not g.get("away_id") or not g.get("home_id")]
         season_year=season_for_date(game_date).split("-")[0]
         if not team_ids:
-            st.session_state.source_errors=["ESPN zwrócił mecze bez identyfikatorów drużyn (away_id/home_id). Nie można pobrać rosterów."]
+            st.session_state.source_errors=["Nie udało się rozpoznać identyfikatorów ESPN dla wszystkich drużyn. Nierozpoznane mecze: "+", ".join(st.session_state.get("unresolved_teams",[]))]
             st.session_state.player_count=0
         else:
             with st.spinner(f"Pobieram składy i statystyki ESPN dla {len(team_ids)} drużyn. To może potrwać..."):
@@ -185,6 +214,8 @@ if not projections.empty:
 elif st.session_state.get("generation_attempted"):
     st.error("Generowanie nie utworzyło projekcji. Szczegóły diagnostyczne poniżej.")
     st.write(f"**Drużyny do pobrania:** {st.session_state.get('team_id_count',0)} · **Zawodnicy pobrani z ESPN:** {st.session_state.get('player_count',0)}")
+    if st.session_state.get("unresolved_teams"):
+        st.write("**Nierozpoznane drużyny:** "+", ".join(st.session_state.unresolved_teams))
     if st.session_state.get("player_columns"):
         st.caption("Kolumny otrzymane z ESPN: "+", ".join(st.session_state.player_columns))
     with st.expander("Diagnostyka źródeł",expanded=True):
