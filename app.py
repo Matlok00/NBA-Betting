@@ -438,7 +438,7 @@ if not projections.empty:
                 st.warning("Dane wymagają kontroli — część rekordów jest zduplikowana lub niekompletna.")
             else:
                 st.success("Podstawowe kontrole kompletności przeszły pomyślnie. Nie jest to jeszcze niezależna weryfikacja statystyk ESPN.")
-            st.write("**Rekordy formy pobrane i dopasowane z NBA Stats:** ostatnie 5: " + str(st.session_state.get("recent5_count", 0)) + " · ostatnie 10: " + str(st.session_state.get("recent10_count", 0)))
+            st.write("**Zawodnicy z formą po połączeniu NBA Stats + ESPN Game Logs:** L5: " + str(st.session_state.get("recent5_count", 0)) + " · L10: " + str(st.session_state.get("recent10_count", 0)))
             st.caption("Adapter NBA Stats: " + str(NBA_STATS_SOURCE_VERSION) + " · wspólny limit skanu: " + str(NBA_STATS_BUDGET_SECONDS) + " s.")
             fallback_meta = st.session_state.get("recent_fallback_meta", {})
             if fallback_meta.get("used"):
@@ -449,7 +449,7 @@ if not projections.empty:
             for recent_error in st.session_state.get("recent_errors", []):
                 st.warning("Forma niedostępna: " + str(recent_error))
             for label, report in (st.session_state.get("recent_match") or {}).items():
-                st.write(f"**Dopasowanie zawodników ESPN ↔ NBA Stats ({label}):** {report['matched']} z {report['espn_players']} zawodników ESPN"
+                st.write(f"**Pierwotne dopasowanie ESPN ↔ NBA Stats ({label}, przed fallbackiem ESPN Game Logs):** {report['matched']} z {report['espn_players']} zawodników ESPN"
                          + (" · metody: " + ", ".join(f"{k}: {v}" for k, v in report["by_method"].items()) if report["by_method"] else ""))
                 if report["espn_unmatched"]:
                     with st.expander(f"Zawodnicy bez danych formy {label} ({len(report['espn_unmatched'])}) — projekcja oparta tylko na sezonie"):
