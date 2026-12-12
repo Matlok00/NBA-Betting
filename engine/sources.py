@@ -65,7 +65,7 @@ def fetch_nba_player_stats(season):
     df = leaguedashplayerstats.LeagueDashPlayerStats(
         season=season, per_mode_detailed="PerGame", measure_type_detailed_defense="Base"
     ).get_data_frames()[0]
-    keep = [c for c in ["PLAYER_NAME","TEAM_ABBREVIATION","GP","MIN","PTS","REB","AST","FG3M","FG3A","FGA","FTA","TOV","USG_PCT"] if c in df.columns]
+    keep = [c for c in ["PLAYER_ID","PLAYER_NAME","TEAM_ABBREVIATION","GP","MIN","PTS","REB","AST","FG3M","FG3A","FGA","FTA","TOV","USG_PCT"] if c in df.columns]
     return df[keep].sort_values("MIN", ascending=False)
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -103,3 +103,15 @@ def fetch_official_injury_report():
         except Exception as e:
             errors.append(str(e))
     return {"rows": [], "status": "UNAVAILABLE", "detail": "Nie udało się odnaleźć/pobrać aktualnego oficjalnego PDF. Nie użyto zastępczych statusów. " + " | ".join(errors[:2])}
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_nba_player_recent_stats(season, last_n_games=10):
+    """Recent per-game baseline. Tracking opportunities are not supplied by this endpoint."""
+    from nba_api.stats.endpoints import leaguedashplayerstats
+    df = leaguedashplayerstats.LeagueDashPlayerStats(
+        season=season, last_n_games=last_n_games, per_mode_detailed="PerGame",
+        measure_type_detailed_defense="Base"
+    ).get_data_frames()[0]
+    keep = [c for c in ["PLAYER_ID","PLAYER_NAME","TEAM_ABBREVIATION","GP","MIN","PTS","REB","AST","FG3M","FG3A","FGA","FTA","TOV","USG_PCT"] if c in df.columns]
+    return df[keep]
