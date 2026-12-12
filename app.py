@@ -5,7 +5,7 @@ import streamlit as st
 
 from engine.sources import (
     fetch_espn_slate, fetch_nba_scoreboard, fetch_nba_player_stats,
-    fetch_nba_team_stats, fetch_official_injury_report, fetch_nba_player_recent_stats, season_for_date
+    fetch_nba_team_stats, fetch_official_injury_report, fetch_nba_player_recent_stats, fetch_nba_team_opponent_stats, season_for_date
 )
 from engine.validation import compare_schedules, validate_observations, quality_summary
 
@@ -127,7 +127,7 @@ elif page == "Full Slate Scan":
 
         st.divider()
         st.markdown("### Projekcje zawodników")
-        st.write("Model tworzy wstępną shortlistę na podstawie statystyk sezonowych, ostatnich 10 spotkań, przewidywanych minut i dostępnych danych o tempie oraz obronie drużyn.")
+        st.write("Model tworzy wstępną shortlistę na podstawie statystyk sezonowych, ostatnich 10 spotkań, przewidywanych minut, tempa oraz statystyk produkcji dopuszczanej przez rywala.")
         if st.button("⚡ GENERUJ PROJEKCJE DLA TEJ KOLEJKI", use_container_width=True):
             from engine.projections import build_player_projections
             projection_season = season_for_date(datetime.fromisoformat(scan.get("date")).date())
@@ -137,6 +137,7 @@ elif page == "Full Slate Scan":
                     players = fetch_nba_player_stats(projection_season)
                     recent = fetch_nba_player_recent_stats(projection_season, 10)
                     teams = fetch_nba_team_stats(projection_season)
+                    opponent_stats = fetch_nba_team_opponent_stats(projection_season)
                     opponents = {}
                     for game in espn:
                         away, home = game.get("away", ""), game.get("home", "")
@@ -146,7 +147,7 @@ elif page == "Full Slate Scan":
                     if not opponents:
                         raise RuntimeError("Brak potwierdzonego terminarza ESPN — nie generuję shortlisty dla nieznanej kolejki.")
                     st.session_state.projections = build_player_projections(
-                        players, recent, teams, opponents
+                        players, recent, teams, opponents, opponent_stats
                     )
                     st.session_state.projection_season = projection_season
                     st.session_state.projection_errors = errors
@@ -170,9 +171,9 @@ elif page == "Full Slate Scan":
                         m1.metric("Projekcja modelu", candidate["Projection"])
                         m2.metric("Przewidywane minuty", candidate["Projected minutes"])
                         m3.metric("Średnia sezonowa", candidate["Season avg"] if pd.notna(candidate["Season avg"]) else "NO DATA")
-                        st.write("**Dlaczego kandydat?** Projekcja łączy średnią sezonową z ostatnimi 10 meczami, skaluje produkcję do przewidywanych minut i uwzględnia dostępny współczynnik tempa. Dla punktów może dodatkowo zastosować ostrożną korektę ogólnej oceny defensywy rywala.")
+                        st.write("**Dlaczego kandydat?** Projekcja łączy średnią sezonową z ostatnimi 10 meczami, skaluje produkcję do przewidywanych minut i uwzględnia współczynnik tempa oraz ostrożną korektę na podstawie średniej liczby punktów, zbiórek, asyst lub celnych trójek dopuszczanych przez rywala.")
                         st.write("**Dane użyte przez model**")
-                        detail_cols = ["Season avg", "Recent avg", "Projected minutes", "Baseline", "Pace factor", "Opponent defense factor", "Data status", "Model note"]
+                        detail_cols = ["Season avg", "Recent avg", "Projected minutes", "Baseline", "Pace factor", "Opponent allowed avg", "Matchup factor", "Data status", "Model note"]
                         st.dataframe(pd.DataFrame([candidate[detail_cols]]), use_container_width=True, hide_index=True)
             st.info("W tej wersji nie są jeszcze automatycznie korygowane minuty i usage na podstawie absencji. Tracking (potential assists, rebound chances, dokładne próby dopuszczane według stref) również nie jest dostępny w podłączonych źródłach. Te dane nie są zastępowane zgadywaniem.")
         elif st.session_state.get("projection_errors"):
