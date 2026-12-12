@@ -135,9 +135,21 @@ elif page == "Full Slate Scan":
             with st.spinner("Pobieranie statystyk sezonowych, ostatnich 10 meczów i danych drużyn..."):
                 try:
                     players = fetch_nba_player_stats(projection_season)
-                    recent = fetch_nba_player_recent_stats(projection_season, 10)
-                    teams = fetch_nba_team_stats(projection_season)
-                    opponent_stats = fetch_nba_team_opponent_stats(projection_season)
+                    try:
+                        recent = fetch_nba_player_recent_stats(projection_season, 10)
+                    except Exception as e:
+                        recent = pd.DataFrame()
+                        errors.append("Ostatnie 10 meczów: " + str(e))
+                    try:
+                        teams = fetch_nba_team_stats(projection_season)
+                    except Exception as e:
+                        teams = pd.DataFrame()
+                        errors.append("Tempo drużyn: " + str(e))
+                    try:
+                        opponent_stats = fetch_nba_team_opponent_stats(projection_season)
+                    except Exception as e:
+                        opponent_stats = pd.DataFrame()
+                        errors.append("Statystyki dopuszczane przez rywali: " + str(e))
                     opponents = {}
                     for game in espn:
                         away, home = game.get("away", ""), game.get("home", "")
@@ -175,6 +187,8 @@ elif page == "Full Slate Scan":
                         st.write("**Dane użyte przez model**")
                         detail_cols = ["Season avg", "Recent avg", "Projected minutes", "Baseline", "Pace factor", "Opponent allowed avg", "Matchup factor", "Data status", "Model note"]
                         st.dataframe(pd.DataFrame([candidate[detail_cols]]), use_container_width=True, hide_index=True)
+            if st.session_state.get("projection_errors"):
+                st.warning("Część źródeł dodatkowych była niedostępna: " + " | ".join(st.session_state.projection_errors))
             st.info("W tej wersji nie są jeszcze automatycznie korygowane minuty i usage na podstawie absencji. Tracking (potential assists, rebound chances, dokładne próby dopuszczane według stref) również nie jest dostępny w podłączonych źródłach. Te dane nie są zastępowane zgadywaniem.")
         elif st.session_state.get("projection_errors"):
             st.error("Nie udało się wygenerować projekcji: " + " | ".join(st.session_state.projection_errors))
