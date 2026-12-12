@@ -47,7 +47,7 @@ with st.sidebar:
     st.markdown("## 🏀 NBA EDGE ENGINE")
     st.divider()
     st.caption("Balanced • Minutes first • Source-aware")
-    st.caption("Build 1.2 — mobile navigation")
+    st.caption("Build 1.3 — projection MVP")
 
 st.markdown("### NAWIGACJA")
 page = st.selectbox("Wybierz sekcję aplikacji", pages, index=0, label_visibility="collapsed")
