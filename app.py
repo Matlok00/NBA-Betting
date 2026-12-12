@@ -40,13 +40,17 @@ def hero(kicker, title, sub):
 def stamp():
     return datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%Y-%m-%d %H:%M:%S %Z")
 
+pages = ["Dashboard", "Full Slate Scan", "Multi-Source Validation", "Player & Team Data", "Betting Edge", "Backtesting", "Data Quality"]
+
 with st.sidebar:
     st.markdown('<div class="eyebrow">ANALYTICS CONTROL ROOM</div>', unsafe_allow_html=True)
     st.markdown("## 🏀 NBA EDGE ENGINE")
-    page = st.radio("SEKCJE", ["Dashboard", "Full Slate Scan", "Multi-Source Validation", "Player & Team Data", "Betting Edge", "Backtesting", "Data Quality"])
     st.divider()
     st.caption("Balanced • Minutes first • Source-aware")
-    st.caption("Build 1.1 — multi-source validation")
+    st.caption("Build 1.2 — mobile navigation")
+
+st.markdown("### NAWIGACJA")
+page = st.selectbox("Wybierz sekcję aplikacji", pages, index=0, label_visibility="collapsed")
 
 if "scan" not in st.session_state:
     st.session_state.scan = {}
