@@ -1,6 +1,7 @@
 import io
 import re
 import requests
+import time
 import pandas as pd
 import streamlit as st
 from datetime import date
@@ -9,6 +10,23 @@ from datetime import date
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/1.1)"}
 ESPN_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
 NBA_SCOREBOARD = "https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json"
+
+
+def _nba_stats_frames(endpoint_class, attempts=3, **kwargs):
+    """Call NBA Stats with a longer timeout and bounded retries."""
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            endpoint = endpoint_class(timeout=60, **kwargs)
+            return endpoint.get_data_frames()
+        except Exception as exc:
+            last_error = exc
+            if attempt + 1 < attempts:
+                time.sleep(2 * (attempt + 1))
+    raise RuntimeError(
+        f"NBA Stats nie odpowiedział po {attempts} próbach (timeout 60 s). "
+        f"Ostatni błąd: {last_error}"
+    ) from last_error
 
 def _get(url, params=None, timeout=20):
     r = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
@@ -63,18 +81,20 @@ def season_for_date(day):
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_nba_player_stats(season):
     from nba_api.stats.endpoints import leaguedashplayerstats
-    df = leaguedashplayerstats.LeagueDashPlayerStats(
+    df = _nba_stats_frames(
+        leaguedashplayerstats.LeagueDashPlayerStats,
         season=season, per_mode_detailed="PerGame", measure_type_detailed_defense="Base"
-    ).get_data_frames()[0]
+    )[0]
     keep = [c for c in ["PLAYER_ID","PLAYER_NAME","TEAM_ABBREVIATION","GP","MIN","PTS","REB","AST","FGM","FGA","FG_PCT","FG3M","FG3A","FG3_PCT","FTM","FTA","FT_PCT","TOV","USG_PCT"] if c in df.columns]
     return df[keep].sort_values("MIN", ascending=False)
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_nba_team_stats(season):
     from nba_api.stats.endpoints import leaguedashteamstats
-    df = leaguedashteamstats.LeagueDashTeamStats(
+    df = _nba_stats_frames(
+        leaguedashteamstats.LeagueDashTeamStats,
         season=season, per_mode_detailed="PerGame", measure_type_detailed_defense="Advanced"
-    ).get_data_frames()[0]
+    )[0]
     keep = [c for c in ["TEAM_NAME","TEAM_ABBREVIATION","GP","PACE","OFF_RATING","DEF_RATING","NET_RATING","AST_PCT","REB_PCT","EFG_PCT"] if c in df.columns]
     return df[keep].sort_values("NET_RATING", ascending=False)
 
@@ -110,10 +130,11 @@ def fetch_official_injury_report():
 def fetch_nba_player_recent_stats(season, last_n_games=10):
     """Recent per-game baseline. Tracking opportunities are not supplied by this endpoint."""
     from nba_api.stats.endpoints import leaguedashplayerstats
-    df = leaguedashplayerstats.LeagueDashPlayerStats(
+    df = _nba_stats_frames(
+        leaguedashplayerstats.LeagueDashPlayerStats,
         season=season, last_n_games=last_n_games, per_mode_detailed="PerGame",
         measure_type_detailed_defense="Base"
-    ).get_data_frames()[0]
+    )[0]
     keep = [c for c in ["PLAYER_ID","PLAYER_NAME","TEAM_ABBREVIATION","GP","MIN","PTS","REB","AST","FGM","FGA","FG_PCT","FG3M","FG3A","FG3_PCT","FTM","FTA","FT_PCT","TOV","USG_PCT"] if c in df.columns]
     return df[keep]
 
@@ -122,10 +143,11 @@ def fetch_nba_player_recent_stats(season, last_n_games=10):
 def fetch_nba_team_opponent_stats(season):
     """Opponent production allowed per game by team, from NBA Stats."""
     from nba_api.stats.endpoints import leaguedashteamstats
-    df = leaguedashteamstats.LeagueDashTeamStats(
+    df = _nba_stats_frames(
+        leaguedashteamstats.LeagueDashTeamStats,
         season=season, per_mode_detailed="PerGame",
         measure_type_detailed_defense="Opponent"
-    ).get_data_frames()[0]
+    )[0]
     keep = [c for c in [
         "TEAM_ABBREVIATION", "OPP_PTS", "OPP_FGA", "OPP_FG_PCT",
         "OPP_REB", "OPP_AST", "OPP_FG3A", "OPP_FG3M", "OPP_FG3_PCT"
