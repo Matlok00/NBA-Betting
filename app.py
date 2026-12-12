@@ -269,7 +269,29 @@ if games:
                             "unexpected_teams": unexpected_teams,
                             "team_counts": team_counts
                         }
-                        result=build_player_projections(players,pd.DataFrame(),pd.DataFrame(),opponents,pd.DataFrame())
+                        recent5 = pd.DataFrame()
+                        recent10 = pd.DataFrame()
+                        recent_errors = []
+                        recent_fetch = getattr(source_module, "fetch_nba_player_recent_stats", None)
+                        if recent_fetch is not None:
+                            try:
+                                with st.spinner("Pobieram statystyki z ostatnich 10 meczów..."):
+                                    recent10 = recent_fetch(season_year, last_n_games=10)
+                            except Exception as recent_exc:
+                                recent_errors.append("Ostatnie 10 meczów: " + str(recent_exc))
+                            try:
+                                with st.spinner("Pobieram statystyki z ostatnich 5 meczów..."):
+                                    recent5 = recent_fetch(season_year, last_n_games=5)
+                            except Exception as recent_exc:
+                                recent_errors.append("Ostatnie 5 meczów: " + str(recent_exc))
+                        result=build_player_projections(
+                            players, recent_stats_5=recent5, recent_stats_10=recent10,
+                            team_stats=pd.DataFrame(), opponent_by_team=opponents,
+                            opponent_stats=pd.DataFrame()
+                        )
+                        st.session_state.recent5_count = len(recent5)
+                        st.session_state.recent10_count = len(recent10)
+                        st.session_state.recent_errors = recent_errors
                         st.session_state.projections=result
                         st.session_state.source_errors=list(errors or [])
                         if result.empty:
@@ -282,7 +304,7 @@ if games:
 projections=st.session_state.projections
 if not projections.empty:
     st.success(f"Utworzono {len(projections)} projekcji dla {st.session_state.player_count} zawodników.")
-    st.warning("Wersja ESPN-first: projekcje bazowe. Ostatnie 10 meczów, matchup defensywny i wpływ absencji nie są jeszcze uwzględnione, jeśli źródło ich nie dostarczyło.")
+    st.warning("Projekcja uwzględnia ostatnie 5/10 meczów, jeśli feed NBA Stats je zwrócił. Matchup defensywny i absencje nie są jeszcze w pełni modelowane. Sugerowane linie są wstępne i nie są skalibrowane backtestem.")
     dq = st.session_state.get("data_quality", {})
     with st.expander("Kontrola jakości pobranych danych", expanded=False):
         if dq:
@@ -327,9 +349,13 @@ if not projections.empty:
             if rank <= 3:
                 st.markdown(f":orange[★ WYSOKA PROJEKCJA — miejsce {rank} wśród pokazanych zawodników]")
             a, b, c = st.columns(3)
-            a.metric("Projekcja: " + market_labels.get(market, market), round(float(p["Projection"]), 1))
+            a.metric("PROJEKCJA MODELU: " + market_labels.get(market, market), round(float(p["Projection"]), 1))
             b.metric("Przewidywane minuty", p["Projected minutes"])
             c.metric("Średnia sezonowa: " + market, p["Season avg"] if pd.notna(p["Season avg"]) else "NO DATA")
+            line_a, line_b = st.columns(2)
+            line_a.metric("Sugerowana linia OVER (do tej wartości)", f'{p["Suggested OVER line"]:.1f}' if pd.notna(p.get("Suggested OVER line")) else "BRAK")
+            line_b.metric("Sugerowana linia UNDER (od tej wartości)", f'{p["Suggested UNDER line"]:.1f}' if pd.notna(p.get("Suggested UNDER line")) else "BRAK")
+            st.caption("Wstępny próg przy celu 55% — zmienność jest szacowana, niezwalidowana historycznie.")
             with st.expander("Pełne statystyki i szczegóły modelu"):
                 st.write("**Statystyka, której dotyczy projekcja:** " + market_labels.get(market, market))
                 st.write("**Dane zawodnika i obliczenia dostępne w modelu:**")
@@ -337,6 +363,13 @@ if not projections.empty:
                 detail_labels = {
                     "Season avg": "Średnia sezonowa dla tego rynku",
                     "Recent avg": "Średnia z ostatnich meczów (jeśli dostępna)",
+                    "Recent 5 avg": "Średnia z ostatnich 5 meczów",
+                    "Recent 10 avg": "Średnia z ostatnich 10 meczów",
+                    "Estimated SD": "Szacowana zmienność (nie z game logów)",
+                    "Suggested OVER line": "Sugerowana linia OVER",
+                    "Suggested UNDER line": "Sugerowana linia UNDER",
+                    "Line target probability": "Docelowe prawdopodobieństwo dla progu",
+                    "Line status": "Status sugerowanej linii",
                     "Projected minutes": "Przewidywane minuty",
                     "Baseline": "Projekcja bazowa przed korektami",
                     "Projected FGA": "Przewidywane próby rzutów z gry",
@@ -354,7 +387,7 @@ if not projections.empty:
                 }
                 readable = {detail_labels.get(k, k): v for k, v in detail.items()}
                 st.dataframe(pd.DataFrame([readable]), use_container_width=True, hide_index=True)
-                st.caption("NO DATA / NOT APPLIED oznacza, że model nie otrzymał odpowiedniej danej i nie zastosował tej korekty. Nie zastępuje braków zgadywaniem.")
+                st.caption("NO DATA / NOT APPLIED oznacza brak wejścia do korekty. Sugerowane linie opierają się na przybliżonej zmienności rynku — nie są potwierdzonym value bet.")
 elif st.session_state.get("generation_attempted"):
     st.error("Generowanie nie utworzyło projekcji. Szczegóły diagnostyczne poniżej.")
     st.write(f"**Drużyny do pobrania:** {st.session_state.get('team_id_count',0)} · **Zawodnicy pobrani z ESPN:** {st.session_state.get('player_count',0)}")
