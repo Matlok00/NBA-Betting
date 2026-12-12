@@ -136,8 +136,11 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                         "FT%": round(blended["ft_pct"] * 100, 1) if blended.get("ft_pct") is not None else "NO DATA",
                     }
             if not detail_inputs and season_min:
-                per_min = blended_rate / season_min
-                base = per_min * projected_min
+                season_per_min = season_rate / season_min if season_rate is not None and season_min else None
+                recent_per_min = recent_rate / recent_min if recent_rate is not None and recent_min else None
+                per_min = _weighted(season_per_min, recent_per_min, recent_weight)
+                if per_min is not None:
+                    base = per_min * projected_min
 
             allowed_col = {"PTS": "OPP_PTS", "REB": "OPP_REB", "AST": "OPP_AST", "3PM": "OPP_FG3M"}.get(market)
             allowed_value = _number(allowed_row, allowed_col) if allowed_col and hasattr(allowed_row, "get") else None
@@ -155,7 +158,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Recent avg": round(recent_rate, 2) if recent_rate is not None else None,
                 "Projected minutes": round(projected_min, 1),
                 "Baseline": round(base, 2),
-                **detail_inputs,
+                **{k: detail_inputs.get(k, "NOT APPLICABLE") for k in ["Projected FGA", "Projected 3PA", "Projected FTA", "2P%", "3P%", "FT%"]},
                 "Pace factor": round(pace_factor, 3),
                 "Opponent allowed avg": round(allowed_value, 2) if allowed_value is not None else "NO DATA",
                 "Matchup factor": round(matchup_factor, 3) if allowed_value is not None else "NOT APPLIED",
