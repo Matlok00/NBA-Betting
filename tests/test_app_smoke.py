@@ -110,6 +110,17 @@ def test_full_flow_excludes_injured_player_and_applies_form_and_matchup(patched)
     assert "LeBron James" in row["Absent teammates"]
 
 
+def test_stale_projection_module_in_memory_is_reloaded(patched):
+    import engine.projections as projections
+    patched.setattr(projections, "PROJECTION_API_VERSION", 0)       # simulate an old copy left in memory
+    at = AppTest.from_file(str(APP_PATH), default_timeout=60)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert not at.error
+    assert projections.PROJECTION_API_VERSION >= 3                  # app reloaded it
+    assert "recent_stats_5" in projections.build_player_projections.__code__.co_varnames
+
+
 def test_hanging_nba_stats_does_not_block_projections(patched):
     import time
 
