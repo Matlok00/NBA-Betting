@@ -1,112 +1,267 @@
-"""Recent-form weighted NBA projections and provisional line bands."""
+"""NBA player projection engine.
+
+Uses only supplied per-game data. Projections are model estimates, not calibrated
+betting probabilities. Missing opportunity/tracking inputs are never fabricated.
+"""
 import math
-from statistics import NormalDist
 import pandas as pd
 
-# Bump when build_player_projections' signature or output columns change. app.py compares
-# this against what it expects and reloads the module if an older copy is still in memory.
-PROJECTION_API_VERSION = 3
+PROJECTION_API_VERSION = 4
 
 MARKETS = ["PTS", "REB", "AST", "3PM"]
-CV = {"PTS": 0.28, "REB": 0.34, "AST": 0.40, "3PM": 0.58}
-Z55 = NormalDist().inv_cdf(0.55)
+MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M"}
+OPP_COLS = {"PTS": "OPP_PTS", "REB": "OPP_REB", "AST": "OPP_AST", "3PM": "OPP_FG3M"}
+# Conservative caps: opponent per-game totals are only a proxy for a true matchup.
+MATCHUP_CAP = 0.05
+PACE_CAP = 0.05
+MIN_MINUTES, MAX_MINUTES = 1.0, 48.0
+
 
 def num(row, key):
     try:
-        v = float(row.get(key))
-        return v if math.isfinite(v) else None
-    except (TypeError, ValueError):
+        value = float(row.get(key))
+        return value if math.isfinite(value) else None
+    except (TypeError, ValueError, AttributeError):
         return None
 
-def blend(vals, weights):
-    pairs = [(v,w) for v,w in zip(vals,weights) if v is not None]
-    if not pairs: return None
-    total = sum(w for _,w in pairs)
-    return sum(v*w for v,w in pairs)/total
+
+def _weighted(values, weights):
+    pairs = [(float(v), float(w)) for v, w in zip(values, weights)
+             if v is not None and math.isfinite(float(v)) and w > 0]
+    if not pairs:
+        return None
+    total = sum(w for _, w in pairs)
+    return sum(v * w for v, w in pairs) / total
+
+
+def _lookup(frame, key):
+    if frame is None or frame.empty or key not in frame.columns:
+        return {}
+    return {str(row[key]): row for _, row in frame.iterrows() if pd.notna(row[key])}
+
+
+def _per_min(row, stat, minutes):
+    value = num(row, stat)
+    if value is None or minutes is None or minutes <= 0:
+        return None
+    return value / minutes
+
+
+def _recent_weight(gp10, gp5):
+    """Cap recent-form influence; L5 overlaps L10 and is not an independent sample."""
+    n10 = max(0.0, min(10.0, gp10 or 0.0))
+    n5 = max(0.0, min(5.0, gp5 or 0.0))
+    return min(0.45, 0.30 * n10 / 10.0 + 0.15 * n5 / 5.0)
+
+
+def _rate_projection(season_row, row10, row5, stat, min_season, min10, min5,
+                     gp10, gp5):
+    season_rate = _per_min(season_row, stat, min_season)
+    rate10 = _per_min(row10, stat, min10)
+    rate5 = _per_min(row5, stat, min5)
+    recent = _weighted([rate10, rate5], [0.70, 0.30])
+    weight = _recent_weight(gp10, gp5)
+    if season_rate is None:
+        return recent, weight, season_rate, recent
+    if recent is None:
+        return season_rate, 0.0, season_rate, None
+    return season_rate * (1.0 - weight) + recent * weight, weight, season_rate, recent
+
+
+def _shot_profile(row, minutes):
+    if row is None or minutes is None or minutes <= 0:
+        return {}
+    fga, fg3a = num(row, "FGA"), num(row, "FG3A")
+    fgm, fg3m = num(row, "FGM"), num(row, "FG3M")
+    fta, ftm = num(row, "FTA"), num(row, "FTM")
+    result = {}
+    if fga is not None and fg3a is not None and fgm is not None and fg3m is not None:
+        two_pa = max(0.0, fga - fg3a)
+        two_pm = max(0.0, fgm - fg3m)
+        result["two_pa_rate"] = two_pa / minutes
+        result["two_pct"] = two_pm / two_pa if two_pa > 0 else None
+        result["three_pa_rate"] = max(0.0, fg3a) / minutes
+        result["three_pct"] = fg3m / fg3a if fg3a > 0 else None
+    if fta is not None:
+        result["fta_rate"] = max(0.0, fta) / minutes
+        result["ft_pct"] = ftm / fta if ftm is not None and fta > 0 else None
+    return result
+
+
+def _blend_profiles(profiles, weights):
+    keys = set().union(*(p.keys() for p in profiles if p))
+    return {key: _weighted([p.get(key) for p in profiles], weights) for key in keys}
+
+
+def _factor(value, lower, upper):
+    if value is None or not math.isfinite(value):
+        return 1.0
+    return max(lower, min(upper, value))
+
 
 def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                              opponent_by_team=None, opponent_stats=None,
                              recent_stats_5=None, recent_stats_10=None):
-    if player_stats is None or player_stats.empty: return pd.DataFrame()
+    """Build per-player/per-market projections from season, L10/L5 and team context."""
+    if player_stats is None or player_stats.empty:
+        return pd.DataFrame()
+
     recent_stats_5 = recent_stats_5 if recent_stats_5 is not None else pd.DataFrame()
-    recent_stats_10 = recent_stats_10 if recent_stats_10 is not None else (recent_stats if recent_stats is not None else pd.DataFrame())
+    recent_stats_10 = (recent_stats_10 if recent_stats_10 is not None
+                       else recent_stats if recent_stats is not None else pd.DataFrame())
     team_stats = team_stats if team_stats is not None else pd.DataFrame()
     opponent_stats = opponent_stats if opponent_stats is not None else pd.DataFrame()
-    opponents = opponent_by_team or {}
+    opponents = opponent_by_team if isinstance(opponent_by_team, dict) else {}
 
-    def make_lookup(frame):
-        if frame.empty or "PLAYER_ID" not in frame.columns: return {}
-        return {str(x["PLAYER_ID"]): x for _,x in frame.iterrows()}
-    l5, l10 = make_lookup(recent_stats_5), make_lookup(recent_stats_10)
-    team_l = {str(x["TEAM_ABBREVIATION"]):x for _,x in team_stats.iterrows()} if not team_stats.empty and "TEAM_ABBREVIATION" in team_stats.columns else {}
-    opp_l = {str(x["TEAM_ABBREVIATION"]):x for _,x in opponent_stats.iterrows()} if not opponent_stats.empty and "TEAM_ABBREVIATION" in opponent_stats.columns else {}
-    league_pace = pd.to_numeric(team_stats.get("PACE",pd.Series(dtype=float)),errors="coerce").mean()
-    league_allowed = {c:pd.to_numeric(opponent_stats[c],errors="coerce").mean() for c in ["OPP_PTS","OPP_REB","OPP_AST","OPP_FG3M"] if c in opponent_stats.columns}
-    out=[]
+    l5, l10 = _lookup(recent_stats_5, "PLAYER_ID"), _lookup(recent_stats_10, "PLAYER_ID")
+    team_l = _lookup(team_stats, "TEAM_ABBREVIATION")
+    opp_l = _lookup(opponent_stats, "TEAM_ABBREVIATION")
 
-    for _,p in player_stats.iterrows():
-        pid=str(p.get("PLAYER_ID","")); r5=l5.get(pid,{}); r10=l10.get(pid,{})
-        team=str(p.get("TEAM_ABBREVIATION","")); opponent=opponents.get(team,"")
-        if opponents and team not in opponents: continue
-        smin=num(p,"MIN"); m5=num(r5,"MIN"); m10=num(r10,"MIN")
-        minutes=blend([smin,m10,m5],[0.35,0.40,0.25])
-        if minutes is None or minutes<=0 or minutes>48: continue
-        pace=1.0
-        tp=num(team_l.get(team,{}),"PACE"); op=num(team_l.get(str(opponent),{}),"PACE")
-        if tp and op and league_pace and league_pace>0: pace=max(0.94,min(1.06,((tp+op)/2)/league_pace))
-        allowed_row=opp_l.get(str(opponent),{})
-        for market,col in [("PTS","PTS"),("REB","REB"),("AST","AST"),("3PM","FG3M")]:
-            season=num(p,col); v5=num(r5,col); v10=num(r10,col)
-            per_min=blend([season/smin if season is not None and smin else None,
-                           v10/m10 if v10 is not None and m10 else None,
-                           v5/m5 if v5 is not None and m5 else None],[0.40,0.35,0.25])
-            if per_min is None: continue
-            base=per_min*minutes
-            # Reconstruct PTS/3PM from shot volume and accuracy when inputs exist.
-            shot={}
-            if market in ("PTS","3PM"):
-                def profile(row,mins):
-                    if not hasattr(row,"get") or not mins or mins<=0: return None
-                    fga,fg3a,fgm,fg3m=num(row,"FGA"),num(row,"FG3A"),num(row,"FGM"),num(row,"FG3M")
-                    fta,ftm=num(row,"FTA"),num(row,"FTM")
-                    if None in (fga,fg3a,fgm,fg3m): return None
-                    two_pa=max(0,fga-fg3a); two_pm=max(0,fgm-fg3m)
-                    return {"two_pa":two_pa/mins,"two_pct":two_pm/two_pa if two_pa else None,
-                            "three_pa":fg3a/mins,"three_pct":fg3m/fg3a if fg3a else None,
-                            "fta":fta/mins if fta is not None else None,
-                            "ft_pct":ftm/fta if ftm is not None and fta and fta>0 else None}
-                profiles=[profile(p,smin),profile(r10,m10),profile(r5,m5)]
-                keys=["two_pa","two_pct","three_pa","three_pct","fta","ft_pct"]
-                q={k:blend([x.get(k) if x else None for x in profiles],[0.40,0.35,0.25]) for k in keys}
-                if market=="PTS" and all(q.get(k) is not None for k in ["two_pa","two_pct","three_pa","three_pct"]):
-                    base=minutes*(2*q["two_pa"]*q["two_pct"]+3*q["three_pa"]*q["three_pct"]+(q.get("fta") or 0)*(q.get("ft_pct") or 0))
-                elif market=="3PM" and q.get("three_pa") is not None and q.get("three_pct") is not None:
-                    base=minutes*q["three_pa"]*q["three_pct"]
-                shot={"Projected FGA":round(minutes*((q.get("two_pa") or 0)+(q.get("three_pa") or 0)),1),
-                      "Projected 3PA":round(minutes*(q.get("three_pa") or 0),1),
-                      "Projected FTA":round(minutes*(q.get("fta") or 0),1),
-                      "2P%":round(q["two_pct"]*100,1) if q.get("two_pct") is not None else "NO DATA",
-                      "3P%":round(q["three_pct"]*100,1) if q.get("three_pct") is not None else "NO DATA",
-                      "FT%":round(q["ft_pct"]*100,1) if q.get("ft_pct") is not None else "NO DATA"}
-            acol={"PTS":"OPP_PTS","REB":"OPP_REB","AST":"OPP_AST","3PM":"OPP_FG3M"}[market]
-            av=num(allowed_row,acol); lav=league_allowed.get(acol)
-            matchup=1.0
-            if av is not None and lav is not None and lav>0: matchup=max(0.94,min(1.06,1+(av-lav)/lav*0.15))
-            projection=max(0,base*pace*matchup)
-            sd=max(0.8,projection*CV[market])
-            over=math.floor((projection-Z55*sd)*2)/2
-            under=math.ceil((projection+Z55*sd)*2)/2
-            out.append({"Player ID":pid,"Player":p.get("PLAYER_NAME","Unknown"),"Team":team,"Opponent":opponent or "NOT MAPPED",
-                "Market":market,"Season avg":round(season,2) if season is not None else None,
-                "Recent 5 avg":round(v5,2) if v5 is not None else None,
-                "Recent 10 avg":round(v10,2) if v10 is not None else None,
-                "Recent avg":round(v10,2) if v10 is not None else (round(v5,2) if v5 is not None else None),
-                "Projected minutes":round(minutes,1),"Baseline":round(base,2),**shot,
-                "Pace factor":round(pace,3),"Opponent allowed avg":round(av,2) if av is not None else "NO DATA",
-                "Matchup factor":round(matchup,3) if av is not None else "NOT APPLIED",
-                "Projection":round(projection,2),"Estimated SD":round(sd,2),
-                "Suggested OVER line":over,"Suggested UNDER line":under,
-                "Line target probability":0.55,"Line status":"PROVISIONAL — volatility proxy, not backtested",
-                "Data status":"RECENT FORM APPLIED" if v5 is not None or v10 is not None else "SEASON BASELINE ONLY",
-                "Model note":"Recent 5/10 per-minute blend; volatility proxy requires historical backtest."})
-    return pd.DataFrame(out).sort_values(["Market","Projection"],ascending=[True,False]) if out else pd.DataFrame()
+    pace_values = pd.to_numeric(team_stats.get("PACE", pd.Series(dtype=float)), errors="coerce")
+    league_pace = float(pace_values.mean()) if not pace_values.empty and pd.notna(pace_values.mean()) else None
+    league_allowed = {}
+    for col in set(OPP_COLS.values()):
+        values = pd.to_numeric(opponent_stats[col], errors="coerce") if col in opponent_stats.columns else pd.Series(dtype=float)
+        league_allowed[col] = float(values.mean()) if not values.empty and pd.notna(values.mean()) else None
+
+    output = []
+    for _, player in player_stats.iterrows():
+        pid = str(player.get("PLAYER_ID", ""))
+        team = str(player.get("TEAM_ABBREVIATION", "") or "")
+        opponent = str(opponents.get(team, "") or "")
+        if opponents and team not in opponents:
+            continue
+
+        row5, row10 = l5.get(pid), l10.get(pid)
+        season_min = num(player, "MIN")
+        min10, min5 = num(row10, "MIN"), num(row5, "MIN")
+        gp10, gp5 = num(row10, "GP"), num(row5, "GP")
+        minutes = _weighted([season_min, min10, min5], [0.50, 0.30, 0.20])
+        if minutes is None or not (MIN_MINUTES <= minutes <= MAX_MINUTES):
+            continue
+        minute_recent = _weighted([min10, min5], [0.70, 0.30])
+        minute_trend = ((minute_recent / season_min) - 1.0) if minute_recent and season_min else None
+
+        team_row = team_l.get(team, {})
+        opponent_team_row = team_l.get(opponent, {})
+        team_pace = num(team_row, "PACE")
+        opponent_pace = num(opponent_team_row, "PACE")
+        pace_factor = 1.0
+        if team_pace and opponent_pace and league_pace and league_pace > 0:
+            pace_factor = _factor(((team_pace + opponent_pace) / 2.0) / league_pace,
+                                  1.0 - PACE_CAP, 1.0 + PACE_CAP)
+
+        opponent_row = opp_l.get(opponent, {})
+        output_context = {
+            "Player ID": pid, "Player": player.get("PLAYER_NAME", "Unknown"),
+            "Team": team, "Opponent": opponent or "NOT MAPPED",
+            "Projected minutes": round(minutes, 1),
+            "Season minutes": round(season_min, 1) if season_min is not None else None,
+            "Recent 10 minutes": round(min10, 1) if min10 is not None else None,
+            "Recent 5 minutes": round(min5, 1) if min5 is not None else None,
+            "Minutes trend %": round(minute_trend * 100, 1) if minute_trend is not None else None,
+            "Pace factor": round(pace_factor, 3),
+            "Pace status": "APPLIED" if pace_factor != 1.0 else ("NO DATA" if not (team_pace and opponent_pace and league_pace) else "NEUTRAL"),
+        }
+
+        for market, stat in MARKET_COLS.items():
+            season_avg = num(player, stat)
+            recent10_avg = num(row10, stat)
+            recent5_avg = num(row5, stat)
+            rate, recent_weight, season_rate, recent_rate = _rate_projection(
+                player, row10, row5, stat, season_min, min10, min5, gp10, gp5
+            )
+            if rate is None:
+                continue
+
+            base = rate * minutes
+            shot_info = {}
+            profile = _blend_profiles(
+                [_shot_profile(player, season_min), _shot_profile(row10, min10), _shot_profile(row5, min5)],
+                [0.55, 0.30, 0.15]
+            )
+            if market in ("PTS", "3PM") and profile:
+                two_rate = profile.get("two_pa_rate")
+                two_pct = profile.get("two_pct")
+                three_rate = profile.get("three_pa_rate")
+                three_pct = profile.get("three_pct")
+                ft_rate = profile.get("fta_rate")
+                ft_pct = profile.get("ft_pct")
+                if market == "PTS" and all(x is not None for x in (two_rate, two_pct, three_rate, three_pct)):
+                    base = minutes * (2 * two_rate * two_pct + 3 * three_rate * three_pct
+                                      + (ft_rate or 0.0) * (ft_pct or 0.0))
+                elif market == "3PM" and three_rate is not None and three_pct is not None:
+                    base = minutes * three_rate * three_pct
+                shot_info = {
+                    "Projected FGA": round(minutes * ((two_rate or 0.0) + (three_rate or 0.0)), 1),
+                    "Projected 3PA": round(minutes * (three_rate or 0.0), 1),
+                    "Projected FTA": round(minutes * (ft_rate or 0.0), 1),
+                    "2P%": round(two_pct * 100, 1) if two_pct is not None else "NO DATA",
+                    "3P%": round(three_pct * 100, 1) if three_pct is not None else "NO DATA",
+                    "FT%": round(ft_pct * 100, 1) if ft_pct is not None else "NO DATA",
+                }
+
+            # Opponent totals are pace-normalised before comparing to league average.
+            allowed_col = OPP_COLS[market]
+            allowed = num(opponent_row, allowed_col)
+            league_avg = league_allowed.get(allowed_col)
+            opponent_pace_factor = (opponent_pace / league_pace
+                                    if opponent_pace and league_pace and league_pace > 0 else None)
+            normalized_allowed = (allowed / opponent_pace_factor
+                                  if allowed is not None and opponent_pace_factor and opponent_pace_factor > 0
+                                  else None)
+            matchup_factor = 1.0
+            matchup_status = "NO DATA"
+            if normalized_allowed is not None and league_avg is not None and league_avg > 0:
+                matchup_factor = _factor(1.0 + ((normalized_allowed - league_avg) / league_avg) * 0.15,
+                                         1.0 - MATCHUP_CAP, 1.0 + MATCHUP_CAP)
+                matchup_status = "APPLIED"
+
+            projection = max(0.0, base * pace_factor * matchup_factor)
+            # Volatility is a conservative market-level proxy until actual player game logs
+            # are available. Never expose it as a calibrated probability.
+            cv = {"PTS": 0.28, "REB": 0.34, "AST": 0.40, "3PM": 0.58}[market]
+            estimated_sd = max(0.8, projection * cv)
+            fair_line = round(projection * 2.0) / 2.0
+            recent_change = ((recent_rate / season_rate) - 1.0) if recent_rate is not None and season_rate else None
+            if recent_weight > 0 and recent_change is not None:
+                form_status = "RECENT FORM BLENDED"
+            elif season_rate is not None:
+                form_status = "SEASON BASELINE"
+            else:
+                form_status = "RECENT ONLY"
+
+            data_status = []
+            data_status.append(form_status)
+            data_status.append("PACE APPLIED" if pace_factor != 1.0 else "PACE NEUTRAL/NO DATA")
+            data_status.append("MATCHUP APPLIED" if matchup_status == "APPLIED" else "MATCHUP NO DATA")
+            data_status.append("TRACKING NO DATA")
+
+            row = {
+                **output_context,
+                "Market": market,
+                "Season avg": round(season_avg, 2) if season_avg is not None else None,
+                "Recent 5 avg": round(recent5_avg, 2) if recent5_avg is not None else None,
+                "Recent 10 avg": round(recent10_avg, 2) if recent10_avg is not None else None,
+                "Recent trend %": round(recent_change * 100, 1) if recent_change is not None else None,
+                "Recent form weight %": round(recent_weight * 100, 1),
+                "Baseline": round(base, 2),
+                **shot_info,
+                "Opponent allowed avg": round(allowed, 2) if allowed is not None else "NO DATA",
+                "Opponent pace-normalized allowed": round(normalized_allowed, 2) if normalized_allowed is not None else "NO DATA",
+                "League allowed avg": round(league_avg, 2) if league_avg is not None else "NO DATA",
+                "Matchup factor": round(matchup_factor, 3),
+                "Matchup status": matchup_status,
+                "Projection": round(projection, 2),
+                "Fair line": fair_line,
+                "Estimated SD": round(estimated_sd, 2),
+                "Volatility status": "PROXY — NOT BACKTESTED",
+                "Data status": " · ".join(data_status),
+                "Model note": ("Minutes × per-minute production, season-shrunk L10/L5 form, pace and pace-normalised opponent allowance. "
+                               "No tracking opportunities, direct defender matchup or injury-driven role redistribution yet."),
+            }
+            output.append(row)
+
+    if not output:
+        return pd.DataFrame()
+    return pd.DataFrame(output).sort_values(["Market", "Projection"], ascending=[True, False]).reset_index(drop=True)
