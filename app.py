@@ -5,9 +5,15 @@ import streamlit as st
 
 from engine.sources import (
     fetch_espn_slate, fetch_nba_scoreboard, fetch_nba_player_stats,
-    fetch_nba_team_stats, fetch_official_injury_report, fetch_nba_player_recent_stats, fetch_nba_team_opponent_stats, season_for_date
+    fetch_nba_team_stats, fetch_official_injury_report, season_for_date
 )
+import engine.sources as source_module
 from engine.validation import compare_schedules, validate_observations, quality_summary
+
+# Optional projection feeds are resolved dynamically so an older deployed
+# sources.py cannot prevent the entire Streamlit app from starting.
+fetch_nba_player_recent_stats = getattr(source_module, "fetch_nba_player_recent_stats", None)
+fetch_nba_team_opponent_stats = getattr(source_module, "fetch_nba_team_opponent_stats", None)
 
 st.set_page_config(page_title="NBA EDGE ENGINE", page_icon="🏀", layout="wide")
 
