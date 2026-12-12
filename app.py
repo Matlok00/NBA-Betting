@@ -171,9 +171,9 @@ elif page == "Full Slate Scan":
         projections = st.session_state.projections
         if not projections.empty:
             st.success(f"Utworzono {len(projections)} projekcji • sezon {st.session_state.get('projection_season','')}")
-            st.caption("Shortlista pokazuje maksymalnie 3 kandydatów na rynek. Projekcje są niekalibrowane i nie stanowią jeszcze prawdopodobieństwa trafienia linii.")
+            st.caption("Shortlista pokazuje maksymalnie 2 kandydatów na rynek. Projekcje są niekalibrowane i nie stanowią jeszcze prawdopodobieństwa trafienia linii.")
             for market in ["PTS", "REB", "AST", "3PM"]:
-                market_df = projections[projections["Market"] == market].sort_values("Projection", ascending=False).head(3)
+                market_df = projections[projections["Market"] == market].sort_values("Projection", ascending=False).head(2)
                 if market_df.empty:
                     continue
                 st.markdown(f"#### {market} — kandydaci do dalszej analizy")
@@ -185,7 +185,7 @@ elif page == "Full Slate Scan":
                         m3.metric("Średnia sezonowa", candidate["Season avg"] if pd.notna(candidate["Season avg"]) else "NO DATA")
                         st.write("**Dlaczego kandydat?** Projekcja łączy średnią sezonową z ostatnimi 10 meczami, skaluje produkcję do przewidywanych minut i uwzględnia współczynnik tempa oraz ostrożną korektę na podstawie średniej liczby punktów, zbiórek, asyst lub celnych trójek dopuszczanych przez rywala.")
                         st.write("**Dane użyte przez model**")
-                        detail_cols = ["Season avg", "Recent avg", "Projected minutes", "Baseline", "Pace factor", "Opponent allowed avg", "Matchup factor", "Data status", "Model note"]
+                        detail_cols = ["Season avg", "Recent avg", "Projected minutes", "Baseline", "Projected FGA", "Projected 3PA", "Projected FTA", "2P%", "3P%", "FT%", "Pace factor", "Opponent allowed avg", "Matchup factor", "Data status", "Model note"]
                         st.dataframe(pd.DataFrame([candidate[detail_cols]]), use_container_width=True, hide_index=True)
             if st.session_state.get("projection_errors"):
                 st.warning("Część źródeł dodatkowych była niedostępna: " + " | ".join(st.session_state.projection_errors))
