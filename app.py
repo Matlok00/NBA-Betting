@@ -29,12 +29,18 @@ def resolve_team_id(game, side):
     abbr = str(game.get(side, "")).upper().strip()
     return ESPN_TEAM_IDS.get(abbr, "")
 
+def canonical_team_abbr(value):
+    abbr = str(value or "").upper().strip()
+    return {"SA": "SAS", "NO": "NOP", "GS": "GSW", "NY": "NYK", "PHO": "PHX"}.get(abbr, abbr)
+
 def ensure_slate_team_ids(games):
     fixed = []
     for original in games or []:
         game = dict(original)
-        game["away_id"] = resolve_team_id(game, "away")
-        game["home_id"] = resolve_team_id(game, "home")
+        game["away"] = canonical_team_abbr(game.get("away"))
+        game["home"] = canonical_team_abbr(game.get("home"))
+        game["away_id"] = resolve_team_id({**game, "away": game["away"]}, "away")
+        game["home_id"] = resolve_team_id({**game, "home": game["home"]}, "home")
         fixed.append(game)
     return fixed
 
@@ -133,7 +139,7 @@ def fetch_espn_player_baselines(team_ids, season_year):
                     rows.append({
                         "PLAYER_ID": pid,
                         "PLAYER_NAME": name,
-                        "TEAM_ABBREVIATION": (athlete.get("team") or {}).get("abbreviation", team_abbr),
+                        "TEAM_ABBREVIATION": canonical_team_abbr(team_abbr),
                         "GP": stats.get("GP", 0),
                         **stats
                     })
@@ -227,13 +233,31 @@ if games:
                     opponents={}
                     for game in games:
                         if game.get("away") and game.get("home"):
-                            opponents[game["away"]]=game["home"]
-                            opponents[game["home"]]=game["away"]
+                            opponents[canonical_team_abbr(game["away"])]=canonical_team_abbr(game["home"])
+                            opponents[canonical_team_abbr(game["home"])]=canonical_team_abbr(game["away"])
                     if players is None or players.empty:
                         errors=list(errors or [])
                         errors.insert(0,"ESPN nie zwrócił żadnych statystyk zawodników. Sprawdź format odpowiedzi ESPN lub pobieranie rosterów.")
                         st.session_state.source_errors=errors
                     else:
+                        # Data-integrity checks: do not silently treat duplicate or incomplete records as clean.
+                        players = players.copy()
+                        if "TEAM_ABBREVIATION" in players.columns:
+                            players["TEAM_ABBREVIATION"] = players["TEAM_ABBREVIATION"].map(canonical_team_abbr)
+                        if "PLAYER_ID" in players.columns:
+                            duplicate_ids = int(players["PLAYER_ID"].astype(str).duplicated().sum())
+                        else:
+                            duplicate_ids = 0
+                        required_cols = [c for c in ["MIN", "PTS", "REB", "AST"] if c in players.columns]
+                        missing_cells = int(players[required_cols].isna().sum().sum()) if required_cols else 0
+                        team_counts = players.groupby("TEAM_ABBREVIATION")["PLAYER_ID"].nunique().sort_values(ascending=False).to_dict() if "TEAM_ABBREVIATION" in players.columns and "PLAYER_ID" in players.columns else {}
+                        st.session_state.data_quality = {
+                            "unique_players": int(players["PLAYER_ID"].astype(str).nunique()) if "PLAYER_ID" in players.columns else len(players),
+                            "duplicate_ids": duplicate_ids,
+                            "missing_core_values": missing_cells,
+                            "teams_found": int(players["TEAM_ABBREVIATION"].nunique()) if "TEAM_ABBREVIATION" in players.columns else 0,
+                            "team_counts": team_counts
+                        }
                         result=build_player_projections(players,pd.DataFrame(),pd.DataFrame(),opponents,pd.DataFrame())
                         st.session_state.projections=result
                         st.session_state.source_errors=list(errors or [])
@@ -248,6 +272,20 @@ projections=st.session_state.projections
 if not projections.empty:
     st.success(f"Utworzono {len(projections)} projekcji dla {st.session_state.player_count} zawodników.")
     st.warning("Wersja ESPN-first: projekcje bazowe. Ostatnie 10 meczów, matchup defensywny i wpływ absencji nie są jeszcze uwzględnione, jeśli źródło ich nie dostarczyło.")
+    dq = st.session_state.get("data_quality", {})
+    with st.expander("Kontrola jakości pobranych danych", expanded=False):
+        if dq:
+            q1, q2, q3, q4 = st.columns(4)
+            q1.metric("Unikalni zawodnicy", dq.get("unique_players", 0))
+            q2.metric("Zduplikowane ID", dq.get("duplicate_ids", 0))
+            q3.metric("Brakujące wartości bazowe", dq.get("missing_core_values", 0))
+            q4.metric("Drużyny w danych", dq.get("teams_found", 0))
+            if dq.get("duplicate_ids", 0) or dq.get("missing_core_values", 0):
+                st.warning("Dane wymagają kontroli — część rekordów jest zduplikowana lub niekompletna.")
+            else:
+                st.success("Podstawowe kontrole kompletności przeszły pomyślnie. Nie jest to jeszcze niezależna weryfikacja statystyk ESPN.")
+            if dq.get("team_counts"):
+                st.dataframe(pd.DataFrame([{"Drużyna": k, "Zawodnicy": v} for k, v in dq["team_counts"].items()]), use_container_width=True, hide_index=True)
 
     market_labels = {
         "PTS": "Punkty (PTS)",
