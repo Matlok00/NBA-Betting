@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 1.1
+# NBA EDGE ENGINE — Build 2.3
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -73,3 +73,12 @@ Optional:
 `Data status`
 
 Use decimal odds. Side must be OVER or UNDER. Projection and StdDev must be generated from a documented model or trusted source.
+
+
+## Build 2.3 — projection engine v4
+- Player production is projected per minute, then scaled by a blended minutes estimate (season / L10 / L5).
+- Recent form is shrunk toward the season baseline. L5 and L10 overlap, so recent data has a capped combined weight rather than being treated as independent samples.
+- PTS and 3PM use shot-volume and shooting-efficiency components when the required inputs exist; otherwise the engine falls back to the available per-minute rate.
+- Team pace and opponent pace are compared with league pace. Opponent-allowed rates and the league defensive baseline are both pace-normalized before a conservative, capped matchup adjustment.
+- Cards show one model fair-line reference (rounded projection), not simultaneous OVER and UNDER thresholds. This is not a sportsbook line. The engine cannot select a justified side or calculate betting value until an actual market line and odds are supplied.
+- Volatility remains a clearly labelled proxy, not a calibrated probability. Tracking data (potential assists, rebound chances, matchup assignments), injury-driven minute redistribution and historical backtesting remain future work.
