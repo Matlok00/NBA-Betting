@@ -30,7 +30,7 @@ def _weighted(season_value, recent_value, recent_weight=0.40):
 
 
 def build_player_projections(player_stats, recent_stats=None, team_stats=None,
-                             opponent_by_team=None, recent_weight=0.40):
+                             opponent_by_team=None, opponent_stats=None, recent_weight=0.40):
     """Return one row per player/market with projection and auditable inputs.
 
     This is a baseline MVP, not a calibrated betting probability model.
@@ -43,6 +43,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
     recent_stats = recent_stats if recent_stats is not None else pd.DataFrame()
     team_stats = team_stats if team_stats is not None else pd.DataFrame()
     opponent_by_team = opponent_by_team or {}
+    opponent_stats = opponent_stats if opponent_stats is not None else pd.DataFrame()
 
     recent_lookup = {}
     if not recent_stats.empty and "PLAYER_ID" in recent_stats.columns:
@@ -54,6 +55,13 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
 
     league_pace = pd.to_numeric(team_stats.get("PACE", pd.Series(dtype=float)), errors="coerce").mean()
     league_def = pd.to_numeric(team_stats.get("DEF_RATING", pd.Series(dtype=float)), errors="coerce").mean()
+    opponent_lookup = {}
+    if not opponent_stats.empty and "TEAM_ABBREVIATION" in opponent_stats.columns:
+        opponent_lookup = {str(r["TEAM_ABBREVIATION"]): r for _, r in opponent_stats.iterrows()}
+    opponent_league_avgs = {}
+    for col in ["OPP_PTS", "OPP_FGA", "OPP_REB", "OPP_AST", "OPP_FG3A", "OPP_FG3M"]:
+        if col in opponent_stats.columns:
+            opponent_league_avgs[col] = pd.to_numeric(opponent_stats[col], errors="coerce").mean()
     output = []
 
     for _, player in player_stats.iterrows():
@@ -78,11 +86,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
         if team_pace and opp_pace and league_pace and league_pace > 0:
             pace_factor = max(0.94, min(1.06, ((team_pace + opp_pace) / 2) / league_pace))
 
-        opponent_def = _number(opp_row, "DEF_RATING") if hasattr(opp_row, "get") else None
-        defense_factor = 1.0
-        if opponent_def is not None and league_def and league_def > 0:
-            # Higher opponent DEF_RATING means weaker defense; keep adjustment conservative.
-            defense_factor = max(0.96, min(1.04, 1 + (opponent_def - league_def) / league_def * 0.20))
+        allowed_row = opponent_lookup.get(str(opponent), {})
 
         for market, col in [("PTS", "PTS"), ("REB", "REB"), ("AST", "AST"), ("3PM", "FG3M")]:
             season_rate = _number(player, col)
@@ -101,8 +105,13 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
             elif season_min:
                 base = blended_rate * projected_min / season_min
 
-            applied_defense = defense_factor if market == "PTS" else 1.0
-            projection = base * pace_factor * applied_defense
+            allowed_col = {"PTS": "OPP_PTS", "REB": "OPP_REB", "AST": "OPP_AST", "3PM": "OPP_FG3M"}.get(market)
+            allowed_value = _number(allowed_row, allowed_col) if allowed_col and hasattr(allowed_row, "get") else None
+            league_allowed = opponent_league_avgs.get(allowed_col) if allowed_col else None
+            matchup_factor = 1.0
+            if allowed_value is not None and league_allowed and league_allowed > 0:
+                matchup_factor = max(0.96, min(1.04, 1 + (allowed_value - league_allowed) / league_allowed * 0.15))
+            projection = base * pace_factor * matchup_factor
             output.append({
                 "Player": player.get("PLAYER_NAME", "Unknown"),
                 "Team": team,
@@ -113,9 +122,10 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Projected minutes": round(projected_min, 1),
                 "Baseline": round(base, 2),
                 "Pace factor": round(pace_factor, 3),
-                "Opponent defense factor": round(applied_defense, 3) if market == "PTS" else "NOT APPLIED",
+                "Opponent allowed avg": round(allowed_value, 2) if allowed_value is not None else "NO DATA",
+                "Matchup factor": round(matchup_factor, 3) if allowed_value is not None else "NOT APPLIED",
                 "Projection": round(projection, 2),
-                "Data status": "PARTIALLY VERIFIED — baseline + recent stats; tracking/matchup detail unavailable",
+                "Data status": "PARTIALLY VERIFIED — season/recent baseline; team-level allowed data where available; tracking unavailable",
                 "Model note": "Uncalibrated projection; no bookmaker line or probability inferred."
             })
 
