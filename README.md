@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 2.3
+# NBA EDGE ENGINE — Build 2.4
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -82,3 +82,10 @@ Use decimal odds. Side must be OVER or UNDER. Projection and StdDev must be gene
 - Team pace and opponent pace are compared with league pace. Opponent-allowed rates and the league defensive baseline are both pace-normalized before a conservative, capped matchup adjustment.
 - Cards show one model fair-line reference (rounded projection), not simultaneous OVER and UNDER thresholds. This is not a sportsbook line. The engine cannot select a justified side or calculate betting value until an actual market line and odds are supplied.
 - Volatility remains a clearly labelled proxy, not a calibrated probability. Tracking data (potential assists, rebound chances, matchup assignments), injury-driven minute redistribution and historical backtesting remain future work.
+
+
+## Build 2.4 — bounded NBA Stats retrieval and coverage reporting
+- NBA Stats calls now use at most two attempts with an 18-second timeout per attempt. The four form/team jobs run concurrently, so a failed provider call is bounded below the shared 45-second scan budget instead of continuing through three 60-second retries in the background.
+- The UI identifies Build 2.4, reports the active source-adapter version, and distinguishes complete absence of recent form from partial L5/L10 coverage.
+- Missing form remains missing: the engine does not fabricate recent averages. Season-only projections are explicitly warned as such.
+- This change improves timeout discipline and observability; it does not guarantee that NBA Stats will accept requests from Streamlit Cloud. Provider availability must be confirmed by a fresh app run.
