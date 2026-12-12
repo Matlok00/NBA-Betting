@@ -5,33 +5,24 @@ import streamlit as st
 import requests
 
 import engine.sources as source_module
+from engine.injuries import apply_availability, fetch_espn_injuries
+from engine.players import match_recent_to_espn
 from engine.projections import build_player_projections
+from engine.teams import ESPN_TEAM_IDS, canonical_team_abbr, canonicalize_team_column
 
 # Resolve adapters dynamically: an older Streamlit module snapshot must not crash app import.
 fetch_espn_slate = getattr(source_module, "fetch_espn_slate", None)
 fetch_espn_player_baselines = getattr(source_module, "fetch_espn_player_baselines", None)
 season_for_date = getattr(source_module, "season_for_date", None)
 
-# ESPN team IDs are stable. This local map also repairs older cached slate adapters
-# that return team abbreviations but omit away_id/home_id.
-ESPN_TEAM_IDS = {
-    "ATL":"1","BOS":"2","BKN":"17","CHA":"30","CHI":"4","CLE":"5",
-    "DAL":"6","DEN":"7","DET":"8","GSW":"9","HOU":"10","IND":"11",
-    "LAC":"12","LAL":"13","MEM":"29","MIA":"14","MIL":"15","MIN":"16",
-    "NOP":"3","NYK":"18","OKC":"25","ORL":"19","PHI":"20","PHX":"21",
-    "POR":"22","SAC":"23","SAS":"24","TOR":"28","UTA":"26","WAS":"27"
-}
-
+# ESPN team IDs and abbreviation normalisation live in engine/teams.py. The ID map
+# also repairs older cached slate adapters that omit away_id/home_id.
 def resolve_team_id(game, side):
     direct = game.get(f"{side}_id")
     if direct:
         return str(direct)
     abbr = str(game.get(side, "")).upper().strip()
     return ESPN_TEAM_IDS.get(abbr, "")
-
-def canonical_team_abbr(value):
-    abbr = str(value or "").upper().strip()
-    return {"SA": "SAS", "NO": "NOP", "GS": "GSW", "NY": "NYK", "PHO": "PHX"}.get(abbr, abbr)
 
 def ensure_slate_team_ids(games):
     fixed = []
@@ -48,9 +39,9 @@ def ensure_slate_team_ids(games):
 
 # Robust ESPN roster/stat adapter. Always use this local implementation so a stale
 # Streamlit-imported engine.sources module cannot silently keep the old parser.
-ESPN_TEAM_ALIASES = {"SA": "SAS", "NO": "NOP", "GS": "GSW", "NY": "NYK", "PHO": "PHX"}
-for _alias, _canonical in ESPN_TEAM_ALIASES.items():
-    ESPN_TEAM_IDS[_alias] = ESPN_TEAM_IDS[_canonical]
+@st.cache_data(ttl=600, show_spinner=False)
+def fetch_injuries_cached():
+    return fetch_espn_injuries()
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_espn_player_baselines(team_ids, season_year):
@@ -180,7 +171,7 @@ def stamp():
     return datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%Y-%m-%d %H:%M:%S %Z")
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 2.1 • ESPN-first • import-safe")
+st.caption("Build 2.2 • ESPN-first • dopasowanie graczy • kontuzje • import-safe")
 if fetch_espn_slate is None or season_for_date is None:
     st.error("Moduł źródeł jest nieaktualny lub niekompletny. Wykryte funkcje: " + ", ".join(k for k,v in [("fetch_espn_slate",fetch_espn_slate),("season_for_date",season_for_date)] if v is not None))
     st.stop()
@@ -284,11 +275,47 @@ if games:
                                     recent5 = recent_fetch(season_year, last_n_games=5)
                             except Exception as recent_exc:
                                 recent_errors.append("Ostatnie 5 meczów: " + str(recent_exc))
+                        # ESPN and NBA Stats use unrelated player IDs: re-key recent form onto ESPN IDs.
+                        recent5, match5 = match_recent_to_espn(players, recent5)
+                        recent10, match10 = match_recent_to_espn(players, recent10)
+                        st.session_state.recent_match = {"L5": match5, "L10": match10}
+
+                        # Team pace and opponent defence drive the pace and matchup corrections.
+                        team_errors = []
+                        team_stats = pd.DataFrame()
+                        opponent_stats = pd.DataFrame()
+                        team_fetch = getattr(source_module, "fetch_nba_team_stats", None)
+                        opponent_fetch = getattr(source_module, "fetch_nba_team_opponent_stats", None)
+                        with st.spinner("Pobieram tempo i obronę drużyn (NBA Stats)..."):
+                            try:
+                                if team_fetch is not None:
+                                    team_stats = canonicalize_team_column(team_fetch(season_year))
+                            except Exception as team_exc:
+                                team_errors.append("Tempo drużyn: " + str(team_exc))
+                            try:
+                                if opponent_fetch is not None:
+                                    opponent_stats = canonicalize_team_column(opponent_fetch(season_year))
+                            except Exception as opponent_exc:
+                                team_errors.append("Obrona drużyn: " + str(opponent_exc))
+                        st.session_state.team_data_errors = team_errors
+                        st.session_state.team_stats_count = len(team_stats)
+                        st.session_state.opponent_stats_count = len(opponent_stats)
+
                         result=build_player_projections(
                             players, recent_stats_5=recent5, recent_stats_10=recent10,
-                            team_stats=pd.DataFrame(), opponent_by_team=opponents,
-                            opponent_stats=pd.DataFrame()
+                            team_stats=team_stats, opponent_by_team=opponents,
+                            opponent_stats=opponent_stats
                         )
+
+                        # Availability gate: OUT / DOUBTFUL / QUESTIONABLE are excluded from recommendations.
+                        with st.spinner("Sprawdzam kontuzje (ESPN)..."):
+                            injuries, injury_meta = fetch_injuries_cached()
+                        injury_meta = dict(injury_meta)
+                        injury_meta["game_date"] = game_date.isoformat()
+                        st.session_state.injury_meta = injury_meta
+                        result = apply_availability(result, injuries, players=players,
+                                                    feed_ok=injury_meta.get("status") == "OK")
+
                         st.session_state.recent5_count = len(recent5)
                         st.session_state.recent10_count = len(recent10)
                         st.session_state.recent_errors = recent_errors
@@ -304,7 +331,24 @@ if games:
 projections=st.session_state.projections
 if not projections.empty:
     st.success(f"Utworzono {len(projections)} projekcji dla {st.session_state.player_count} zawodników.")
-    st.warning("Projekcja uwzględnia ostatnie 5/10 meczów, jeśli feed NBA Stats je zwrócił. Matchup defensywny i absencje nie są jeszcze w pełni modelowane. Sugerowane linie są wstępne i nie są skalibrowane backtestem.")
+    inj_meta = st.session_state.get("injury_meta", {})
+    team_ready = st.session_state.get("team_stats_count", 0) > 0 and st.session_state.get("opponent_stats_count", 0) > 0
+    st.warning(
+        "Sugerowane linie są wstępne i nie są skalibrowane backtestem. "
+        + ("Korekty tempa i matchupu defensywnego są stosowane. " if team_ready
+           else "Dane tempa/obrony drużyn nie zostały pobrane — korekty tempa i matchupu NIE są stosowane. ")
+        + "Przesunięcia minut po absencjach kolegów nie są jeszcze modelowane (widoczna jest tylko lista nieobecnych)."
+    )
+    if inj_meta.get("status") != "OK":
+        st.error("Feed kontuzji ESPN jest niedostępny — status dostępności zawodników jest NIEZNANY (NO DATA). "
+                 "Nie traktuj żadnej rekomendacji jako potwierdzonej, dopóki nie sprawdzisz oficjalnego injury reportu NBA. "
+                 + (("Szczegóły: " + inj_meta["error"]) if inj_meta.get("error") else ""))
+    else:
+        today_pl = datetime.now(ZoneInfo("Europe/Warsaw")).date().isoformat()
+        stale_note = (" Wybrana data różni się od dzisiejszej — feed pokazuje bieżący stan, więc statusy mogą być nieaktualne dla tego dnia."
+                      if inj_meta.get("game_date") != today_pl else "")
+        st.caption("Kontuzje: ESPN injuries feed (jedno źródło — PARTIALLY VERIFIED), pobrano "
+                   + str(inj_meta.get("fetched_at", "?")) + " UTC." + stale_note)
     dq = st.session_state.get("data_quality", {})
     with st.expander("Kontrola jakości pobranych danych", expanded=False):
         if dq:
@@ -320,6 +364,17 @@ if not projections.empty:
             st.write("**Rekordy formy pobrane z NBA Stats:** ostatnie 5: " + str(st.session_state.get("recent5_count", 0)) + " · ostatnie 10: " + str(st.session_state.get("recent10_count", 0)))
             for recent_error in st.session_state.get("recent_errors", []):
                 st.warning("Forma niedostępna: " + str(recent_error))
+            for label, report in (st.session_state.get("recent_match") or {}).items():
+                st.write(f"**Dopasowanie zawodników ESPN ↔ NBA Stats ({label}):** {report['matched']} z {report['espn_players']} zawodników ESPN"
+                         + (" · metody: " + ", ".join(f"{k}: {v}" for k, v in report["by_method"].items()) if report["by_method"] else ""))
+                if report["espn_unmatched"]:
+                    with st.expander(f"Zawodnicy bez danych formy {label} ({len(report['espn_unmatched'])}) — projekcja oparta tylko na sezonie"):
+                        st.write(", ".join(report["espn_unmatched"]))
+            st.write(f"**Dane drużyn z NBA Stats:** tempo: {st.session_state.get('team_stats_count', 0)} drużyn · obrona rywali: {st.session_state.get('opponent_stats_count', 0)} drużyn")
+            for team_error in st.session_state.get("team_data_errors", []):
+                st.warning("Dane drużyn niedostępne: " + str(team_error))
+            if inj_meta:
+                st.write(f"**Kontuzje:** status feedu {inj_meta.get('status', '?')} · wpisów: {inj_meta.get('rows', 0)}")
             st.write("**Drużyny oczekiwane z terminarza:** " + ", ".join(dq.get("expected_teams", [])))
             st.write("**Drużyny znalezione w rosterach:** " + ", ".join(dq.get("found_teams", [])))
             if dq.get("missing_teams"):
@@ -339,8 +394,19 @@ if not projections.empty:
     }
     st.info("Wyróżnienie oznacza najwyższe projekcje w danym rynku — to lista do sprawdzenia, a nie potwierdzony value bet. Do oceny zakładu potrzebna jest linia i kurs bukmachera.")
 
+    has_gate = "Eligible" in projections.columns
+    shown = projections[projections["Eligible"]] if has_gate else projections
+    excluded = projections[~projections["Eligible"]] if has_gate else projections.iloc[0:0]
+    if not excluded.empty:
+        excluded_players = excluded.drop_duplicates(subset=["Player ID", "Player"])[
+            ["Player", "Team", "Opponent", "Availability", "Availability note"]]
+        with st.expander(f"Wykluczeni z rekomendacji — kontuzje / niepewny status ({len(excluded_players)})"):
+            st.caption("OUT, DOUBTFUL i QUESTIONABLE są wyłączeni do czasu potwierdzenia dostępności. "
+                       "Day-To-Day i nieznane statusy są traktowane jak QUESTIONABLE.")
+            st.dataframe(excluded_players, use_container_width=True, hide_index=True)
+
     for market in ["PTS", "REB", "AST", "3PM"]:
-        subset = projections[projections["Market"] == market].sort_values("Projection", ascending=False).head(8)
+        subset = shown[shown["Market"] == market].sort_values("Projection", ascending=False).head(8)
         if subset.empty:
             continue
         st.subheader(market_labels.get(market, market))
@@ -359,6 +425,11 @@ if not projections.empty:
             line_a.metric("Sugerowana linia OVER (do tej wartości)", f'{p["Suggested OVER line"]:.1f}' if pd.notna(p.get("Suggested OVER line")) else "BRAK")
             line_b.metric("Sugerowana linia UNDER (od tej wartości)", f'{p["Suggested UNDER line"]:.1f}' if pd.notna(p.get("Suggested UNDER line")) else "BRAK")
             st.caption("Wstępny próg przy celu 55% — zmienność jest szacowana, niezwalidowana historycznie.")
+            avail = p.get("Availability")
+            if avail and avail != "NOT LISTED":
+                st.caption(f"Dostępność: {avail}" + (f" — {p.get('Availability note')}" if p.get("Availability note") else ""))
+            if p.get("Absent teammates"):
+                st.caption("Nieobecni koledzy (OUT): " + str(p["Absent teammates"]))
             with st.expander("Pełne statystyki i szczegóły modelu"):
                 st.write("**Statystyka, której dotyczy projekcja:** " + market_labels.get(market, market))
                 st.write("**Dane zawodnika i obliczenia dostępne w modelu:**")
@@ -386,7 +457,14 @@ if not projections.empty:
                     "Matchup factor": "Korekta matchupowa",
                     "Projection": "Końcowa projekcja",
                     "Data status": "Jakość i kompletność danych",
-                    "Model note": "Ograniczenia modelu"
+                    "Model note": "Ograniczenia modelu",
+                    "Player ID": "ID zawodnika (ESPN)",
+                    "Availability": "Status dostępności",
+                    "Availability note": "Komentarz do statusu",
+                    "Availability source": "Źródło statusu",
+                    "Eligible": "Dopuszczony do rekomendacji",
+                    "Absent teammates": "Nieobecni koledzy (OUT)",
+                    "Absent teammate MPG": "Minuty nieobecnych kolegów (MPG)"
                 }
                 readable = {detail_labels.get(k, k): v for k, v in detail.items()}
                 st.dataframe(pd.DataFrame([readable]), use_container_width=True, hide_index=True)
