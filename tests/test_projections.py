@@ -44,7 +44,7 @@ def test_unmatched_nba_ids_leave_recent_form_unused():
     # Original bug: NBA Stats ids never equal ESPN ids, so recent form was silently ignored.
     df = build_player_projections(espn_players(), recent_stats_10=nba_recent(), recent_stats_5=nba_recent(),
                                   opponent_by_team={"LAL": "DEN"})
-    assert pts_row(df)["Data status"] == "SEASON BASELINE ONLY"
+    assert "SEASON BASELINE" in pts_row(df)["Data status"]
 
 
 def test_recent_form_is_applied_after_player_matching():
@@ -53,7 +53,7 @@ def test_recent_form_is_applied_after_player_matching():
     df = build_player_projections(espn_players(), recent_stats_10=recent, recent_stats_5=recent,
                                   opponent_by_team={"LAL": "DEN"})
     row = pts_row(df)
-    assert row["Data status"] == "RECENT FORM APPLIED"
+    assert "RECENT FORM BLENDED" in row["Data status"]
     assert row["Recent 10 avg"] == 30.0
     assert row["Player ID"] == "1966"
 
@@ -64,7 +64,7 @@ def test_pace_and_matchup_factors_apply_when_team_tables_are_supplied():
     without = pts_row(build_player_projections(espn_players(), **common))
     with_data = pts_row(build_player_projections(espn_players(), team_stats=team_stats(),
                                                  opponent_stats=opponent_stats(), **common))
-    assert without["Pace factor"] == 1.0 and without["Matchup factor"] == "NOT APPLIED"
+    assert without["Pace factor"] == 1.0 and without["Matchup status"] == "NO DATA"
     assert with_data["Pace factor"] != 1.0
     assert with_data["Matchup factor"] > 1.0            # DEN allows more points than the league average
     assert with_data["Projection"] > without["Projection"]
@@ -78,3 +78,21 @@ def test_stingy_defense_lowers_the_projection():
     vs_bos = pts_row(build_player_projections(espn_players(), opponent_by_team={"LAL": "BOS"}, **common))
     assert vs_bos["Matchup factor"] < 1.0 < vs_den["Matchup factor"]
     assert vs_bos["Projection"] < vs_den["Projection"]
+
+
+
+def test_identical_inputs_produce_identical_projections():
+    inputs = dict(opponent_by_team={"LAL": "DEN"})
+    first = build_player_projections(espn_players(), **inputs)
+    second = build_player_projections(espn_players(), **inputs)
+    pd.testing.assert_frame_equal(first, second)
+
+
+def test_recent_form_changes_projection_when_recent_rate_differs():
+    season_only = pts_row(build_player_projections(
+        espn_players(), opponent_by_team={"LAL": "DEN"}))
+    recent, _ = match_recent_to_espn(espn_players(), nba_recent(pts=30.0))
+    with_recent = pts_row(build_player_projections(
+        espn_players(), recent_stats_10=recent, opponent_by_team={"LAL": "DEN"}))
+    assert with_recent["Recent form weight %"] > 0
+    assert with_recent["Projection"] != season_only["Projection"]
