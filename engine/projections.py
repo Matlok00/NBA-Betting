@@ -3,6 +3,10 @@ import math
 from statistics import NormalDist
 import pandas as pd
 
+# Bump when build_player_projections' signature or output columns change. app.py compares
+# this against what it expects and reloads the module if an older copy is still in memory.
+PROJECTION_API_VERSION = 3
+
 MARKETS = ["PTS", "REB", "AST", "3PM"]
 CV = {"PTS": 0.28, "REB": 0.34, "AST": 0.40, "3PM": 0.58}
 Z55 = NormalDist().inv_cdf(0.55)

@@ -4,12 +4,22 @@ import pandas as pd
 import streamlit as st
 import requests
 
+import importlib
+
+import engine.projections as projections_module
 import engine.sources as source_module
 from engine.budget import run_within_budget
 from engine.injuries import apply_availability, fetch_espn_injuries
 from engine.players import match_recent_to_espn
-from engine.projections import build_player_projections
 from engine.teams import ESPN_TEAM_IDS, canonical_team_abbr, canonicalize_team_column
+
+# Streamlit keeps imported modules in memory across redeploys, so an older engine.projections
+# can survive an update and crash with a signature mismatch. Reload it if it is older than
+# this app expects (no Streamlit calls here: set_page_config must stay the first one).
+REQUIRED_PROJECTION_API = 3
+if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
+    importlib.reload(projections_module)
+build_player_projections = projections_module.build_player_projections
 
 # Resolve adapters dynamically: an older Streamlit module snapshot must not crash app import.
 fetch_espn_slate = getattr(source_module, "fetch_espn_slate", None)
@@ -176,6 +186,10 @@ def stamp():
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
 st.caption("Build 2.2 • ESPN-first • dopasowanie graczy • kontuzje • import-safe")
+if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
+    st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
+             "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
+    st.stop()
 if fetch_espn_slate is None or season_for_date is None:
     st.error("Moduł źródeł jest nieaktualny lub niekompletny. Wykryte funkcje: " + ", ".join(k for k,v in [("fetch_espn_slate",fetch_espn_slate),("season_for_date",season_for_date)] if v is not None))
     st.stop()
