@@ -8,6 +8,8 @@ import importlib
 
 import engine.projections as projections_module
 import engine.sources as source_module
+if not hasattr(source_module, "fetch_espn_player_recent_form"):
+    importlib.reload(source_module)
 from engine.budget import run_within_budget
 from engine.injuries import apply_availability, fetch_espn_injuries
 from engine.players import match_recent_to_espn
@@ -29,6 +31,7 @@ season_for_date = getattr(source_module, "season_for_date", None)
 # Total time the scan waits for all NBA Stats tables together (they run in parallel).
 NBA_STATS_BUDGET_SECONDS = 45
 NBA_STATS_SOURCE_VERSION = getattr(source_module, "NBA_STATS_ADAPTER_VERSION", "UNKNOWN")
+fetch_espn_player_recent_form = getattr(source_module, "fetch_espn_player_recent_form", None)
 
 # ESPN team IDs and abbreviation normalisation live in engine/teams.py. The ID map
 # also repairs older cached slate adapters that omit away_id/home_id.
@@ -205,7 +208,7 @@ def stamp():
     return datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%Y-%m-%d %H:%M:%S %Z")
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 2.4 • ESPN-first • bounded NBA Stats • kontrola jakości • import-safe")
+st.caption("Build 2.5 • ESPN Game Logs fallback • NBA Stats • kontrola jakości")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -322,6 +325,40 @@ if games:
                         # ESPN and NBA Stats use unrelated player IDs: re-key recent form onto ESPN IDs.
                         recent5, match5 = match_recent_to_espn(players, nba_data.get("L5"))
                         recent10, match10 = match_recent_to_espn(players, nba_data.get("L10"))
+                        recent_fallback_meta = {"used": False, "requested": 0, "received": 0,
+                                                "timed_out": 0, "errors": []}
+                        # If NBA Stats fails or matches only part of the slate, use ESPN's
+                        # per-athlete game logs as a second independent path for the missing IDs.
+                        if fetch_espn_player_recent_form is not None and not players.empty:
+                            all_ids = set(players["PLAYER_ID"].astype(str))
+                            ids5 = set(recent5["PLAYER_ID"].astype(str)) if not recent5.empty else set()
+                            ids10 = set(recent10["PLAYER_ID"].astype(str)) if not recent10.empty else set()
+                            missing_ids = (all_ids - ids5) | (all_ids - ids10)
+                            if missing_ids:
+                                missing_players = players[players["PLAYER_ID"].astype(str).isin(missing_ids)]
+                                records = tuple(
+                                    (str(row["PLAYER_ID"]), str(row["PLAYER_NAME"]),
+                                     str(row["TEAM_ABBREVIATION"]))
+                                    for _, row in missing_players.iterrows()
+                                )
+                                with st.spinner(f"Uzupełniam brakującą formę z ESPN Game Logs ({len(records)} zawodników)..."):
+                                    fallback5, fallback10, recent_fallback_meta = fetch_espn_player_recent_form(
+                                        records, season_year, max_workers=24, budget_seconds=24
+                                    )
+                                recent_fallback_meta["used"] = True
+                                if not fallback5.empty:
+                                    existing = set(recent5["PLAYER_ID"].astype(str)) if not recent5.empty else set()
+                                    recent5 = pd.concat(
+                                        [recent5, fallback5[~fallback5["PLAYER_ID"].astype(str).isin(existing)]],
+                                        ignore_index=True
+                                    )
+                                if not fallback10.empty:
+                                    existing = set(recent10["PLAYER_ID"].astype(str)) if not recent10.empty else set()
+                                    recent10 = pd.concat(
+                                        [recent10, fallback10[~fallback10["PLAYER_ID"].astype(str).isin(existing)]],
+                                        ignore_index=True
+                                    )
+                        st.session_state.recent_fallback_meta = recent_fallback_meta
                         st.session_state.recent_match = {"L5": match5, "L10": match10}
 
                         # Team pace and opponent defence drive the pace and matchup corrections.
@@ -349,6 +386,7 @@ if games:
                         st.session_state.recent5_count = len(recent5)
                         st.session_state.recent10_count = len(recent10)
                         st.session_state.recent_errors = recent_errors
+                        st.session_state.recent_errors.extend(recent_fallback_meta.get("errors", [])[:5])
                         st.session_state.projections=result
                         st.session_state.source_errors=list(errors or [])
                         if result.empty:
@@ -402,6 +440,12 @@ if not projections.empty:
                 st.success("Podstawowe kontrole kompletności przeszły pomyślnie. Nie jest to jeszcze niezależna weryfikacja statystyk ESPN.")
             st.write("**Rekordy formy pobrane i dopasowane z NBA Stats:** ostatnie 5: " + str(st.session_state.get("recent5_count", 0)) + " · ostatnie 10: " + str(st.session_state.get("recent10_count", 0)))
             st.caption("Adapter NBA Stats: " + str(NBA_STATS_SOURCE_VERSION) + " · wspólny limit skanu: " + str(NBA_STATS_BUDGET_SECONDS) + " s.")
+            fallback_meta = st.session_state.get("recent_fallback_meta", {})
+            if fallback_meta.get("used"):
+                st.write("**Awaryjne źródło formy ESPN Game Logs:** "
+                         + str(fallback_meta.get("received", 0)) + " / "
+                         + str(fallback_meta.get("requested", 0)) + " zawodników · timeout: "
+                         + str(fallback_meta.get("timed_out", 0)))
             for recent_error in st.session_state.get("recent_errors", []):
                 st.warning("Forma niedostępna: " + str(recent_error))
             for label, report in (st.session_state.get("recent_match") or {}).items():
