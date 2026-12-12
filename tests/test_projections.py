@@ -1,0 +1,80 @@
+import pandas as pd
+
+from engine.players import match_recent_to_espn
+from engine.projections import build_player_projections
+
+
+def espn_players():
+    return pd.DataFrame([{
+        "PLAYER_ID": "1966", "PLAYER_NAME": "LeBron James", "TEAM_ABBREVIATION": "LAL", "GP": 20,
+        "MIN": 34.0, "PTS": 24.0, "REB": 7.0, "AST": 8.0, "FGM": 9.0, "FGA": 18.0,
+        "FG3M": 2.0, "FG3A": 5.5, "FTM": 4.0, "FTA": 5.5,
+    }])
+
+
+def nba_recent(pid=2544, pts=30.0):
+    return pd.DataFrame([{
+        "PLAYER_ID": pid, "PLAYER_NAME": "LeBron James", "TEAM_ABBREVIATION": "LAL", "GP": 10,
+        "MIN": 36.0, "PTS": pts, "REB": 8.0, "AST": 9.0, "FGM": 11.0, "FGA": 20.0,
+        "FG3M": 3.0, "FG3A": 7.0, "FTM": 5.0, "FTA": 6.0,
+    }])
+
+
+def team_stats():
+    return pd.DataFrame([
+        {"TEAM_ABBREVIATION": "LAL", "PACE": 104.0},
+        {"TEAM_ABBREVIATION": "DEN", "PACE": 100.0},
+        {"TEAM_ABBREVIATION": "BOS", "PACE": 96.0},
+    ])
+
+
+def opponent_stats():
+    return pd.DataFrame([
+        {"TEAM_ABBREVIATION": "DEN", "OPP_PTS": 125.0, "OPP_REB": 48.0, "OPP_AST": 29.0, "OPP_FG3M": 15.0},
+        {"TEAM_ABBREVIATION": "BOS", "OPP_PTS": 105.0, "OPP_REB": 41.0, "OPP_AST": 22.0, "OPP_FG3M": 10.0},
+        {"TEAM_ABBREVIATION": "LAL", "OPP_PTS": 115.0, "OPP_REB": 44.0, "OPP_AST": 25.0, "OPP_FG3M": 12.0},
+    ])
+
+
+def pts_row(df):
+    return df[df["Market"] == "PTS"].iloc[0]
+
+
+def test_unmatched_nba_ids_leave_recent_form_unused():
+    # Original bug: NBA Stats ids never equal ESPN ids, so recent form was silently ignored.
+    df = build_player_projections(espn_players(), recent_stats_10=nba_recent(), recent_stats_5=nba_recent(),
+                                  opponent_by_team={"LAL": "DEN"})
+    assert pts_row(df)["Data status"] == "SEASON BASELINE ONLY"
+
+
+def test_recent_form_is_applied_after_player_matching():
+    recent, report = match_recent_to_espn(espn_players(), nba_recent())
+    assert report["matched"] == 1
+    df = build_player_projections(espn_players(), recent_stats_10=recent, recent_stats_5=recent,
+                                  opponent_by_team={"LAL": "DEN"})
+    row = pts_row(df)
+    assert row["Data status"] == "RECENT FORM APPLIED"
+    assert row["Recent 10 avg"] == 30.0
+    assert row["Player ID"] == "1966"
+
+
+def test_pace_and_matchup_factors_apply_when_team_tables_are_supplied():
+    recent, _ = match_recent_to_espn(espn_players(), nba_recent())
+    common = dict(recent_stats_10=recent, recent_stats_5=recent, opponent_by_team={"LAL": "DEN"})
+    without = pts_row(build_player_projections(espn_players(), **common))
+    with_data = pts_row(build_player_projections(espn_players(), team_stats=team_stats(),
+                                                 opponent_stats=opponent_stats(), **common))
+    assert without["Pace factor"] == 1.0 and without["Matchup factor"] == "NOT APPLIED"
+    assert with_data["Pace factor"] != 1.0
+    assert with_data["Matchup factor"] > 1.0            # DEN allows more points than the league average
+    assert with_data["Projection"] > without["Projection"]
+
+
+def test_stingy_defense_lowers_the_projection():
+    recent, _ = match_recent_to_espn(espn_players(), nba_recent())
+    common = dict(recent_stats_10=recent, recent_stats_5=recent, team_stats=team_stats(),
+                  opponent_stats=opponent_stats())
+    vs_den = pts_row(build_player_projections(espn_players(), opponent_by_team={"LAL": "DEN"}, **common))
+    vs_bos = pts_row(build_player_projections(espn_players(), opponent_by_team={"LAL": "BOS"}, **common))
+    assert vs_bos["Matchup factor"] < 1.0 < vs_den["Matchup factor"]
+    assert vs_bos["Projection"] < vs_den["Projection"]

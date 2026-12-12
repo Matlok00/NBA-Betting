@@ -92,7 +92,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
             sd=max(0.8,projection*CV[market])
             over=math.floor((projection-Z55*sd)*2)/2
             under=math.ceil((projection+Z55*sd)*2)/2
-            out.append({"Player":p.get("PLAYER_NAME","Unknown"),"Team":team,"Opponent":opponent or "NOT MAPPED",
+            out.append({"Player ID":pid,"Player":p.get("PLAYER_NAME","Unknown"),"Team":team,"Opponent":opponent or "NOT MAPPED",
                 "Market":market,"Season avg":round(season,2) if season is not None else None,
                 "Recent 5 avg":round(v5,2) if v5 is not None else None,
                 "Recent 10 avg":round(v10,2) if v10 is not None else None,

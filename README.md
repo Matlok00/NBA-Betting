@@ -34,12 +34,28 @@ This is a functional project foundation, not a fully validated betting model. It
 - Betclic/Superbet odds are not automatically retrieved. Use CSV import. Do not scrape accounts or bypass access controls.
 - The normal-distribution probability calculation is an initial approximation, not calibrated per market.
 
+## Build 2.2 — data foundation, matchup wiring, availability gate
+- **Player identity matching** (`engine/players.py`): ESPN and NBA Stats use unrelated player IDs, so recent-form (L5/L10) data is now joined by normalised name + team (with unique-only fallbacks) and re-keyed onto ESPN IDs. Ambiguous or unmatched players are reported in the data-quality panel instead of guessed.
+- **Pace and matchup are now actually applied**: team pace and opponent-allowed tables from NBA Stats are fetched and passed to the projection engine. Previously empty tables were passed, so both corrections were silently skipped.
+- **Availability gate** (`engine/injuries.py`): ESPN injuries feed, normalised statuses. OUT / DOUBTFUL / QUESTIONABLE (and ESPN's ambiguous Day-To-Day, and unknown statuses) are excluded from recommendations and listed in a separate section. If the feed is down, availability is shown as NO DATA with a prominent warning — nobody is silently treated as healthy. Single source = PARTIALLY VERIFIED at best.
+- Teammates listed OUT (with their season minutes) are shown as context. **Minutes are not yet redistributed automatically** — that needs validation first.
+- Shared team ID / abbreviation normalisation in `engine/teams.py` (ESPN `WSH`/`UTAH`/`NO`… vs NBA Stats `WAS`/`UTA`/`NOP`…).
+
+Still open: official NBA injury report PDF as a second source, minutes redistribution, tracking data (potential assists, rebound chances), distribution-based lines from game logs, ranking engine, backtesting.
+
 ## Run locally
 Python 3.10+:
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
 ```
+
+## Tests
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+Tests run offline on synthetic provider data (including an end-to-end smoke test of `app.py`). They verify logic, not the live ESPN / NBA Stats payloads.
 
 ## Free hosting
 Deploy to Streamlit Community Cloud using GitHub:

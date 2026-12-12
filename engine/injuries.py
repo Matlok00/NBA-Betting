@@ -1,0 +1,185 @@
+"""Injury / availability layer.
+
+Source: ESPN injuries feed (current state only). A single source can at best be
+PARTIALLY VERIFIED; it is never labelled VERIFIED. The official NBA injury report
+PDF remains a planned second source.
+
+Policy (from the project spec): OUT, DOUBTFUL and QUESTIONABLE players are excluded
+from recommendations until availability is confirmed. ESPN's "Day-To-Day" is ambiguous
+and is treated like QUESTIONABLE. Unknown statuses are excluded and flagged rather than
+assumed healthy. If the feed itself is unavailable nobody is silently marked healthy:
+availability is reported as NO DATA.
+"""
+import re
+from datetime import datetime, timezone
+
+import pandas as pd
+import requests
+
+from .players import normalize_name
+from .teams import TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr
+
+ESPN_INJURIES_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries"
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/2.2)"}
+
+COLUMNS = ["PLAYER_ID", "PLAYER_NAME", "TEAM_ABBREVIATION", "STATUS_RAW", "STATUS",
+           "DETAIL", "SOURCE", "FETCHED_AT"]
+
+STATUS_MAP = {
+    "out": "OUT",
+    "out-for-season": "OUT",
+    "out-indefinitely": "OUT",
+    "suspension": "OUT",
+    "suspended": "OUT",
+    "doubtful": "DOUBTFUL",
+    "questionable": "QUESTIONABLE",
+    "day-to-day": "DAY-TO-DAY",
+    "probable": "PROBABLE",
+    "available": "AVAILABLE",
+    "active": "AVAILABLE",
+}
+
+# Statuses that remove a player from recommendations until availability is confirmed.
+EXCLUDED_STATUSES = {"OUT", "DOUBTFUL", "QUESTIONABLE", "DAY-TO-DAY", "UNKNOWN"}
+
+# When one player appears more than once, the most restrictive status wins.
+SEVERITY = {"OUT": 5, "DOUBTFUL": 4, "QUESTIONABLE": 3, "DAY-TO-DAY": 3,
+            "UNKNOWN": 3, "PROBABLE": 1, "AVAILABLE": 0}
+
+
+def normalize_status(raw):
+    key = re.sub(r"[\s_]+", "-", str(raw or "").strip().lower())
+    return STATUS_MAP.get(key, "UNKNOWN")
+
+
+def parse_espn_injuries(payload, fetched_at=None):
+    """Turn the ESPN injuries JSON into a flat DataFrame (one row per listed player)."""
+    fetched_at = fetched_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    rows = []
+    for block in (payload or {}).get("injuries", []) or []:
+        team_id = str(block.get("id") or "")
+        block_abbr = TEAM_ABBR_BY_ESPN_ID.get(team_id) or canonical_team_abbr(block.get("abbreviation"))
+        for item in block.get("injuries", []) or []:
+            athlete = item.get("athlete") or {}
+            pid = str(athlete.get("id") or "").strip()
+            name = (athlete.get("displayName") or athlete.get("fullName") or "").strip()
+            if not pid and not name:
+                continue
+            athlete_team = (athlete.get("team") or {}).get("abbreviation")
+            team = block_abbr or canonical_team_abbr(athlete_team)
+            raw = item.get("status") or (item.get("type") or {}).get("description") or ""
+            detail = (item.get("shortComment") or item.get("longComment")
+                      or (item.get("details") or {}).get("detail") or "")
+            rows.append({
+                "PLAYER_ID": pid,
+                "PLAYER_NAME": name,
+                "TEAM_ABBREVIATION": team,
+                "STATUS_RAW": str(raw),
+                "STATUS": normalize_status(raw),
+                "DETAIL": str(detail)[:300],
+                "SOURCE": "ESPN injuries feed",
+                "FETCHED_AT": fetched_at,
+            })
+    return pd.DataFrame(rows, columns=COLUMNS)
+
+
+def fetch_espn_injuries(timeout=20):
+    """Fetch and parse the ESPN injuries feed. Never raises.
+
+    Returns ``(frame, meta)`` where ``meta["status"]`` is ``"OK"`` or ``"UNAVAILABLE"``.
+    """
+    fetched_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        response = requests.get(ESPN_INJURIES_URL, headers=HEADERS, timeout=timeout)
+        response.raise_for_status()
+        frame = parse_espn_injuries(response.json(), fetched_at)
+        return frame, {"status": "OK", "fetched_at": fetched_at, "rows": len(frame), "error": ""}
+    except Exception as exc:  # network, HTTP, or JSON problems must not crash the scan
+        return (pd.DataFrame(columns=COLUMNS),
+                {"status": "UNAVAILABLE", "fetched_at": fetched_at, "rows": 0,
+                 "error": f"{type(exc).__name__}: {exc}"})
+
+
+def _most_restrictive(rows):
+    return max(rows, key=lambda r: SEVERITY.get(r["STATUS"], 3))
+
+
+def apply_availability(projections, injuries, players=None, feed_ok=True):
+    """Annotate projections with availability and gate recommendations.
+
+    Adds: ``Availability``, ``Availability note``, ``Availability source``,
+    ``Eligible`` (bool), ``Absent teammates`` and ``Absent teammate MPG``.
+
+    Players are matched by ESPN athlete ID (the ID system used by rosters and the
+    injuries feed), falling back to normalised name + team. ``Absent teammates`` lists
+    teammates listed OUT, with season minutes when ``players`` supplies them. It is
+    context for the minutes analysis, not an automatic minutes adjustment.
+    """
+    if projections is None or projections.empty:
+        return projections
+    out = projections.copy()
+    injuries = injuries if injuries is not None else pd.DataFrame(columns=COLUMNS)
+
+    by_id, by_name_team = {}, {}
+    for _, rec in injuries.iterrows():
+        row = rec.to_dict()
+        if row.get("PLAYER_ID"):
+            by_id.setdefault(str(row["PLAYER_ID"]), []).append(row)
+        key = (normalize_name(row.get("PLAYER_NAME")), canonical_team_abbr(row.get("TEAM_ABBREVIATION")))
+        by_name_team.setdefault(key, []).append(row)
+
+    minutes_by_id, minutes_by_name = {}, {}
+    if players is not None and not players.empty and "MIN" in players.columns:
+        for _, p in players.iterrows():
+            mins = pd.to_numeric(p.get("MIN"), errors="coerce")
+            if pd.isna(mins):
+                continue
+            minutes_by_id[str(p.get("PLAYER_ID", ""))] = float(mins)
+            minutes_by_name[(normalize_name(p.get("PLAYER_NAME")),
+                             canonical_team_abbr(p.get("TEAM_ABBREVIATION")))] = float(mins)
+
+    out_by_team = {}
+    out_rows = injuries[injuries["STATUS"] == "OUT"] if not injuries.empty else injuries
+    for _, rec in out_rows.iterrows():
+        team = canonical_team_abbr(rec["TEAM_ABBREVIATION"])
+        mpg = minutes_by_id.get(str(rec["PLAYER_ID"]))
+        if mpg is None:
+            mpg = minutes_by_name.get((normalize_name(rec["PLAYER_NAME"]), team))
+        out_by_team.setdefault(team, []).append(
+            {"id": str(rec["PLAYER_ID"]), "name": rec["PLAYER_NAME"], "mpg": mpg})
+
+    availability, notes, sources, eligible = [], [], [], []
+    absent_text, absent_mpg = [], []
+    for _, row in out.iterrows():
+        pid = str(row.get("Player ID", "") or "")
+        team = canonical_team_abbr(row.get("Team"))
+        matches = by_id.get(pid) or by_name_team.get((normalize_name(row.get("Player")), team))
+        if matches:
+            hit = _most_restrictive(matches)
+            status, note, source = hit["STATUS"], hit.get("DETAIL", ""), hit.get("SOURCE", "")
+            raw_key = re.sub(r"[\s_-]+", "", str(hit.get("STATUS_RAW", "")).lower())
+            if raw_key and raw_key != re.sub(r"[\s_-]+", "", status.lower()):
+                note = (f'[{hit["STATUS_RAW"]}] ' + note).strip()
+        elif feed_ok:
+            status, note, source = "NOT LISTED", "", "ESPN injuries feed"
+        else:
+            status, note, source = "NO DATA", "Feed kontuzji niedostępny — status zawodnika nieznany.", ""
+        availability.append(status)
+        notes.append(note)
+        sources.append(source)
+        eligible.append(status not in EXCLUDED_STATUSES)
+
+        mates = [m for m in out_by_team.get(team, []) if m["id"] != pid]
+        absent_text.append(", ".join(
+            f'{m["name"]} ({m["mpg"]:.0f} MPG)' if m["mpg"] is not None else f'{m["name"]} (MPG brak danych)'
+            for m in mates))
+        known = [m["mpg"] for m in mates if m["mpg"] is not None]
+        absent_mpg.append(round(sum(known), 1) if known else 0.0)
+
+    out["Availability"] = availability
+    out["Availability note"] = notes
+    out["Availability source"] = sources
+    out["Eligible"] = pd.Series(eligible, index=out.index, dtype=bool)
+    out["Absent teammates"] = absent_text
+    out["Absent teammate MPG"] = absent_mpg
+    return out

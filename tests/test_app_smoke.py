@@ -1,0 +1,122 @@
+"""End-to-end smoke test of app.py on fake provider data (no network)."""
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+APP_PATH = Path(__file__).resolve().parent.parent / "app.py"
+
+pytest.importorskip("streamlit")
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+import engine.sources as sources  # noqa: E402
+
+STAT_NAMES = ["gamesPlayed", "avgMinutes", "avgPoints", "avgRebounds", "avgAssists",
+              "avgFieldGoalsMade", "avgFieldGoalsAttempted",
+              "avgThreePointFieldGoalsMade", "avgThreePointFieldGoalsAttempted",
+              "avgFreeThrowsMade", "avgFreeThrowsAttempted"]
+
+ROSTERS = {
+    "13": {"abbr": "LAL", "players": [("1966", "LeBron James", 34.0, 24.0), ("111", "Austin Reaves", 32.0, 18.0)]},
+    "7": {"abbr": "DEN", "players": [("3112335", "Nikola Jokić", 34.5, 26.0), ("222", "Jamal Murray", 33.0, 21.0)]},
+}
+ATHLETES = {pid: (name, mins, pts) for r in ROSTERS.values() for pid, name, mins, pts in r["players"]}
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self.payload
+
+
+def fake_requests_get(url, params=None, headers=None, timeout=None):
+    if url.endswith("/roster"):
+        team_id = url.split("/teams/")[1].split("/")[0]
+        roster = ROSTERS[team_id]
+        return FakeResponse({"team": {"abbreviation": roster["abbr"]},
+                             "athletes": [{"id": pid, "fullName": name} for pid, name, _, _ in roster["players"]]})
+    if "/athletes/" in url and url.endswith("/stats"):
+        pid = url.split("/athletes/")[1].split("/")[0]
+        _, mins, pts = ATHLETES[pid]
+        values = [60, mins, pts, 6.0, 5.0, pts / 2.2, pts / 1.1, 2.0, 5.5, 4.0, 5.0]
+        return FakeResponse({"categories": [{"name": "averages", "names": STAT_NAMES,
+                                              "statistics": [{"stats": values}]}]})
+    raise AssertionError("unexpected URL in smoke test: " + url)
+
+
+def nba_recent(season, last_n_games=10):
+    rows = [(2544, "LeBron James", "LAL", 36.0, 28.0), (1630559, "Austin Reaves", "LAL", 33.0, 20.0),
+            (203999, "Nikola Jokic", "DEN", 35.0, 28.0), (1627750, "Jamal Murray", "DEN", 34.0, 22.0)]
+    return pd.DataFrame([{
+        "PLAYER_ID": pid, "PLAYER_NAME": name, "TEAM_ABBREVIATION": team, "GP": 10, "MIN": mins, "PTS": pts,
+        "REB": 6.5, "AST": 5.5, "FGM": pts / 2.2, "FGA": pts / 1.1, "FG3M": 2.5, "FG3A": 6.5,
+        "FTM": 4.0, "FTA": 5.0} for pid, name, team, mins, pts in rows])
+
+
+INJURIES = {"injuries": [{"id": "13", "injuries": [
+    {"status": "Out", "shortComment": "Knee", "athlete": {"id": "1966", "displayName": "LeBron James"}}]}]}
+
+
+@pytest.fixture
+def patched(monkeypatch):
+    import requests
+    import streamlit as st
+    st.cache_data.clear()
+    monkeypatch.setattr(requests, "get", fake_requests_get)
+    monkeypatch.setattr(sources, "fetch_espn_slate", lambda d: [
+        {"away": "LAL", "home": "DEN", "away_id": "13", "home_id": "7", "status": "Scheduled", "start": ""}])
+    monkeypatch.setattr(sources, "fetch_nba_player_recent_stats", nba_recent)
+    monkeypatch.setattr(sources, "fetch_nba_team_stats", lambda season: pd.DataFrame([
+        {"TEAM_ABBREVIATION": "LAL", "PACE": 101.0}, {"TEAM_ABBREVIATION": "DEN", "PACE": 98.0},
+        {"TEAM_ABBREVIATION": "BOS", "PACE": 94.0}]))   # third team so the league mean differs from this game
+    monkeypatch.setattr(sources, "fetch_nba_team_opponent_stats", lambda season: pd.DataFrame([
+        {"TEAM_ABBREVIATION": "LAL", "OPP_PTS": 118.0, "OPP_REB": 45.0, "OPP_AST": 26.0, "OPP_FG3M": 13.0},
+        {"TEAM_ABBREVIATION": "DEN", "OPP_PTS": 112.0, "OPP_REB": 43.0, "OPP_AST": 25.0, "OPP_FG3M": 12.0}]))
+    return monkeypatch
+
+
+def run_scan(injury_result):
+    at = AppTest.from_file(str(APP_PATH), default_timeout=60)
+    at.run()
+    at.button[0].click().run()
+    at.button[1].click().run()
+    return at
+
+
+def card_titles(at):
+    return [m.value for m in at.markdown if " vs " in m.value and m.value.startswith("**")]
+
+
+def test_full_flow_excludes_injured_player_and_applies_form_and_matchup(patched):
+    import engine.injuries as injuries
+    patched.setattr(injuries, "fetch_espn_injuries", lambda: (
+        injuries.parse_espn_injuries(INJURIES), {"status": "OK", "fetched_at": "t", "rows": 1, "error": ""}))
+    at = run_scan(None)
+    assert not at.exception, [e.value for e in at.exception]
+    titles = card_titles(at)
+    assert any("Austin Reaves (LAL)" in t for t in titles)
+    assert not any("LeBron James (LAL)" in t for t in titles)          # OUT -> excluded from cards
+    excluded = [df.value for df in at.dataframe if "Availability" in df.value.columns]
+    assert excluded and "LeBron James" in set(excluded[0]["Player"])   # but listed in the excluded section
+    proj = at.session_state["projections"]
+    row = proj[(proj["Player"] == "Austin Reaves") & (proj["Market"] == "PTS")].iloc[0]
+    assert row["Data status"] == "RECENT FORM APPLIED"                 # ESPN<->NBA ids were reconciled
+    assert row["Matchup factor"] != "NOT APPLIED" and row["Pace factor"] != 1.0
+    assert "LeBron James" in row["Absent teammates"]
+
+
+def test_injury_feed_outage_is_loud_and_does_not_mark_players_healthy(patched):
+    import engine.injuries as injuries
+    patched.setattr(injuries, "fetch_espn_injuries", lambda: (
+        pd.DataFrame(columns=injuries.COLUMNS),
+        {"status": "UNAVAILABLE", "fetched_at": "t", "rows": 0, "error": "boom"}))
+    at = run_scan(None)
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("Feed kontuzji ESPN jest niedostępny" in e.value for e in at.error)
+    proj = at.session_state["projections"]
+    assert set(proj["Availability"]) == {"NO DATA"}
