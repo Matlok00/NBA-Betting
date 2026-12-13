@@ -1129,10 +1129,11 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                     for _, row in roster_for_positions.drop_duplicates("PLAYER_ID").iterrows()
                     if str(row.get("PLAYER_ID", "")).strip()
                 )
-                if fetch_espn_rotation_game_logs is None:
+                position_log_fetch = getattr(source_module, "fetch_espn_rotation_game_logs", None) or fetch_espn_rotation_game_logs
+                if position_log_fetch is None:
                     raise RuntimeError("Adapter historycznych logów ESPN jest niedostępny.")
                 with st.spinner(f"Pobieram logi ESPN do analizy obrony pozycyjnej ({len(records)} zawodników)..."):
-                    position_logs, position_fetch_meta = fetch_espn_rotation_game_logs(
+                    position_logs, position_fetch_meta = position_log_fetch(
                         records, season_for_date(game_date), max_workers=24, budget_seconds=45
                     )
                 position_profile, position_profile_meta = build_position_defense_profile(
