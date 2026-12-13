@@ -67,6 +67,10 @@ def ensure_slate_team_ids(games):
 def fetch_injuries_cached():
     return fetch_espn_injuries()
 
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_official_injuries_cached():
+    return fetch_official_injury_report()
+
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_espn_player_baselines(team_ids, season_year):
     """Fetch roster and per-game stats with bounded parallelism and hard time limits."""
