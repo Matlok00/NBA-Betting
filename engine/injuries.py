@@ -19,6 +19,8 @@ import requests
 from .players import normalize_name
 from .teams import TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr
 
+INJURY_RECONCILIATION_VERSION = 2
+
 ESPN_INJURIES_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/2.2)"}
 
