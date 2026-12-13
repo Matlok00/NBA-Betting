@@ -191,14 +191,16 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
         status = str(row.get("Availability", "NO DATA"))
         if status in EXCLUDED_STATUSES:
             tier = "EXCLUDED — AVAILABILITY"
-        elif status == "NOT LISTED":
-            tier = "SHORTLIST ONLY — AVAILABILITY NOT CONFIRMED"
-        elif row.get("Projection quality") != "CONTEXTUAL — TRACKING NOT AVAILABLE":
-            tier = "SHORTLIST ONLY — PROJECTION DATA INCOMPLETE"
-        elif str(row.get("Absent teammates", "")).strip():
-            tier = "SHORTLIST ONLY — ROTATION IMPACT NOT MODELED"
         else:
-            tier = "READY FOR BOOKMAKER LINE CHECK — PARTIALLY VERIFIED"
+            reasons = []
+            if status == "NOT LISTED":
+                reasons.append("AVAILABILITY NOT CONFIRMED")
+            if row.get("Projection quality") != "CONTEXTUAL — TRACKING NOT AVAILABLE":
+                reasons.append("PROJECTION DATA INCOMPLETE")
+            if str(row.get("Absent teammates", "")).strip():
+                reasons.append("ROTATION IMPACT NOT MODELED")
+            tier = ("SHORTLIST ONLY — " + " · ".join(reasons)
+                    if reasons else "READY FOR BOOKMAKER LINE CHECK — PARTIALLY VERIFIED")
         recommendation_status.append(tier)
     out["Recommendation status"] = recommendation_status
     return out
