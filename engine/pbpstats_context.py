@@ -14,7 +14,7 @@ import streamlit as st
 
 from .teams import canonical_team_abbr
 
-PBPSTATS_CONTEXT_VERSION = 4
+PBPSTATS_CONTEXT_VERSION = 5
 API_URL = "https://api.pbpstats.com/get-pace-efficiency-summary/nba"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.20)"}
 
@@ -94,7 +94,7 @@ def parse_pbpstats_team_context(team_payload, opponent_payload, expected_teams=N
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def fetch_pbpstats_team_context(season, expected_teams=(), timeout_seconds=8):
+def _fetch_pbpstats_team_context_cached(season, expected_teams=(), timeout_seconds=8):
     """Fetch team and opponent pace-efficiency tables concurrently from PBP Stats."""
     expected = tuple(sorted({
         canonical_team_abbr(team) for team in (expected_teams or [])
@@ -144,7 +144,7 @@ def fetch_pbpstats_team_context(season, expected_teams=(), timeout_seconds=8):
         status = "PARTIAL"
     else:
         status = "UNAVAILABLE"
-    return team_df, opponent_df, {
+    meta = {
         "provider": "PBP Stats",
         "status": status,
         "requested": requested,
@@ -161,6 +161,32 @@ def fetch_pbpstats_team_context(season, expected_teams=(), timeout_seconds=8):
             "DEF_RATING": "opponent PPP × 100",
         },
     }
+    # Streamlit caches successful returns, but not raised exceptions. Never
+    # cache an outage as a valid empty result for the full 30-minute TTL.
+    if status == "UNAVAILABLE":
+        raise RuntimeError("; ".join(errors) or "PBP Stats returned no usable team context")
+    return team_df, opponent_df, meta
+
+
+def fetch_pbpstats_team_context(season, expected_teams=(), timeout_seconds=8):
+    """Fetch context; transient failures remain retryable instead of being cached."""
+    try:
+        return _fetch_pbpstats_team_context_cached(season, expected_teams, timeout_seconds)
+    except Exception as exc:
+        expected = tuple(sorted({
+            canonical_team_abbr(team) for team in (expected_teams or ())
+            if canonical_team_abbr(team)
+        }))
+        return pd.DataFrame(), pd.DataFrame(), {
+            "provider": "PBP Stats", "status": "UNAVAILABLE",
+            "requested": len(expected), "team_pace_received": 0,
+            "opponent_defense_received": 0, "received": 0,
+            "team_rows": 0, "opponent_rows": 0,
+            "errors": [f"{type(exc).__name__}: {exc}"],
+            "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "definitions": {},
+            "retryable": True,
+        }
 
 
 TOTALS_API_URL = "https://api.pbpstats.com/get-totals/nba"
@@ -307,7 +333,7 @@ def parse_pbpstats_opponent_totals(payload, team_stats, expected_teams=None):
     return frame, meta
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def fetch_pbpstats_opponent_totals(season, team_stats, expected_teams=(), timeout_seconds=8):
+def _fetch_pbpstats_opponent_totals_cached(season, team_stats, expected_teams=(), timeout_seconds=8):
     """Fetch league-wide opponent totals and normalize them using verified team pace."""
     expected = tuple(sorted({
         canonical_team_abbr(team) for team in (expected_teams or [])
@@ -317,26 +343,36 @@ def fetch_pbpstats_opponent_totals(season, team_stats, expected_teams=(), timeou
         "Season": str(season), "SeasonType": "Regular Season",
         "Type": "Opponent", "StarterState": "All",
     }
-    try:
-        response = requests.get(
-            TOTALS_API_URL, params=params, headers=HEADERS,
-            timeout=(3, max(3, int(timeout_seconds)))
+    response = requests.get(
+        TOTALS_API_URL, params=params, headers=HEADERS,
+        timeout=(3, max(3, int(timeout_seconds)))
+    )
+    response.raise_for_status()
+    payload = response.json()
+    rows = _table_rows(payload)
+    if not rows:
+        raise ValueError(
+            "PBP Stats get-totals: brak multi_row_table_data; "
+            f"pola odpowiedzi={sorted(payload.keys()) if isinstance(payload, dict) else type(payload).__name__}"
         )
-        response.raise_for_status()
-        payload = response.json()
-        rows = _table_rows(payload)
-        if not rows:
-            raise ValueError(
-                "PBP Stats get-totals: brak multi_row_table_data; "
-                f"pola odpowiedzi={sorted(payload.keys()) if isinstance(payload, dict) else type(payload).__name__}"
-            )
-        frame, meta = parse_pbpstats_opponent_totals(payload, team_stats, expected)
-        if frame.empty:
-            meta["status"] = "SCHEMA / PACE MISMATCH"
-            meta["errors"] = ["Nie rozpoznano drużyn, OffPoss lub statystyk przeciwnika z poprawnym tempem."]
-        meta["fetched_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        return frame, meta
+    frame, meta = parse_pbpstats_opponent_totals(payload, team_stats, expected)
+    if frame.empty:
+        raise ValueError("PBP Stats get-totals returned no usable opponent metrics")
+    meta["fetched_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return frame, meta
+
+
+def fetch_pbpstats_opponent_totals(season, team_stats, expected_teams=(), timeout_seconds=8):
+    """Fetch opponent totals; outages/schema failures are not cached."""
+    try:
+        return _fetch_pbpstats_opponent_totals_cached(
+            season, team_stats, expected_teams, timeout_seconds
+        )
     except Exception as exc:
+        expected = tuple(sorted({
+            canonical_team_abbr(team) for team in (expected_teams or ())
+            if canonical_team_abbr(team)
+        }))
         return pd.DataFrame(), {
             "provider": "PBP Stats get-totals Type=Opponent",
             "status": "UNAVAILABLE", "requested_teams": len(expected),
@@ -344,4 +380,5 @@ def fetch_pbpstats_opponent_totals(season, team_stats, expected_teams=(), timeou
             "output_metrics": [], "observed_columns": [],
             "errors": [f"{type(exc).__name__}: {exc}"],
             "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "retryable": True,
         }
