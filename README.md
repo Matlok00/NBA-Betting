@@ -572,3 +572,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - The app now refreshes and rebinds the roster validator after the team-normalization module is current.
 - Added regression coverage proving actual and literal null team labels are rejected before roster joins.
 - This closes a module-cache dependency gap; it does not guess missing team identities or alter player statistics.
+
+
+## Build 3.54 — shared team module load order
+- The shared team normalizer is now loaded and version-checked before importing engine modules that bind its functions directly.
+- This prevents stale imported references in injury, roster, player-matching and matchup modules after a Streamlit rerun or redeploy.
+- The roster validator retains its own version guard as a second line of protection.
+- This is a module lifecycle fix; source data and player projections are not modified.
