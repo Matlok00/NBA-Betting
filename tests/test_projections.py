@@ -96,3 +96,20 @@ def test_recent_form_changes_projection_when_recent_rate_differs():
         espn_players(), recent_stats_10=recent, opponent_by_team={"LAL": "DEN"}))
     assert with_recent["Recent form weight %"] > 0
     assert with_recent["Projection"] != season_only["Projection"]
+
+
+
+def test_market_without_season_baseline_is_marked_recent_only():
+    players = espn_players().copy()
+    players["FG3M"] = pd.NA
+    players["FG3A"] = pd.NA
+    recent, _ = match_recent_to_espn(players, nba_recent())
+    df = build_player_projections(
+        players, recent_stats_10=recent, recent_stats_5=recent,
+        opponent_by_team={"LAL": "DEN"}
+    )
+    row = df[df["Market"] == "3PM"].iloc[0]
+    assert pd.isna(row["Season avg"])
+    assert row["Recent form weight %"] == 100.0
+    assert "RECENT ONLY — NO SEASON BASELINE" in row["Data status"]
+    assert row["Projection"] > 0
