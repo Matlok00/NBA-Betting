@@ -33,3 +33,18 @@ def test_roster_validation_normalizes_aliases_and_keeps_complete_slate():
 def test_empty_roster_reports_all_slate_teams_missing():
     clean, report = validate_player_roster(pd.DataFrame(), ["LAL", "DEN"])
     assert clean.empty and report["missing_teams"] == ["DEN", "LAL"]
+
+
+
+def test_roster_validation_rejects_literal_null_player_ids():
+    players = pd.DataFrame([
+        {"PLAYER_ID": "nan", "PLAYER_NAME": "Null text", "TEAM_ABBREVIATION": "LAL"},
+        {"PLAYER_ID": "None", "PLAYER_NAME": "None text", "TEAM_ABBREVIATION": "LAL"},
+        {"PLAYER_ID": "<NA>", "PLAYER_NAME": "NA text", "TEAM_ABBREVIATION": "DEN"},
+        {"PLAYER_ID": "10", "PLAYER_NAME": "Valid", "TEAM_ABBREVIATION": "LAL"},
+    ])
+    clean, report = validate_player_roster(players, ["LAL", "DEN"])
+    assert clean["PLAYER_ID"].tolist() == ["10"]
+    assert report["invalid_ids"] == 3
+    assert report["rows_dropped"] == 3
+    assert report["missing_teams"] == ["DEN"]
