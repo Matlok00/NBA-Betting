@@ -125,3 +125,50 @@ def test_full_league_fixture_meets_baseline_coverage_gate():
                   & (profile["Archetype"] == "RIM_PROTECTOR")].iloc[0]
     assert atl["Baseline opponents"] == 30
     assert atl["Status"] == "SUFFICIENT SAMPLE"
+
+
+
+def test_defensive_trend_compares_recent_and_season_factors_without_changing_projection():
+    from engine.rolling_defense import attach_defensive_trend_context
+
+    roster, logs = make_full_league_defense_fixture()
+    recent, _ = build_rolling_archetype_defense_profile(
+        logs, roster, as_of_date="2026-12-01", window_games=6,
+        min_team_games=5, min_players=3
+    )
+    from engine.defensive_profiles import build_archetype_defense_profile
+    season, _ = build_archetype_defense_profile(
+        logs, roster, as_of_date="2026-12-01",
+        min_classification_games=5, min_team_games=5, min_players=3
+    )
+    target = pd.DataFrame([{
+        "Player ID": "000402", "Opponent": "ATL",
+        "Archetype": "RIM_PROTECTOR", "Projection": 12.5
+    }])
+    attached = attach_defensive_trend_context(target, recent, season)
+    row = attached.iloc[0]
+    assert row["Defensive trend status"] == "COMPARABLE HISTORY"
+    assert row["Defensive trend REB label"] == "STABLE"
+    assert abs(row["Defensive trend REB delta"]) < 0.04
+    assert row["Projection"] == 12.5
+
+
+def test_defensive_trend_refuses_insufficient_rolling_sample():
+    from engine.rolling_defense import attach_defensive_trend_context
+    roster, logs = make_full_league_defense_fixture()
+    recent, _ = build_rolling_archetype_defense_profile(
+        logs, roster, as_of_date="2026-12-01", window_games=4,
+        min_team_games=5, min_players=3
+    )
+    from engine.defensive_profiles import build_archetype_defense_profile
+    season, _ = build_archetype_defense_profile(
+        logs, roster, as_of_date="2026-12-01",
+        min_classification_games=5, min_team_games=3, min_players=3
+    )
+    target = pd.DataFrame([{
+        "Player ID": "000402", "Opponent": "ATL",
+        "Archetype": "RIM_PROTECTOR", "Projection": 12.5
+    }])
+    attached = attach_defensive_trend_context(target, recent, season)
+    assert attached["Defensive trend REB label"].iloc[0] == "NO COMPARABLE SAMPLE"
+    assert pd.isna(attached["Defensive trend REB delta"].iloc[0])
