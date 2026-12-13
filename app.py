@@ -62,7 +62,7 @@ if getattr(market_history_module, "MARKET_HISTORY_VERSION", 0) < 5:
 evaluate_historical_line_reliability = market_history_module.evaluate_historical_line_reliability
 from engine.line_state import line_input_signature
 import engine.ranking as ranking_module
-if getattr(ranking_module, "RANKING_ENGINE_VERSION", 0) < 2:
+if getattr(ranking_module, "RANKING_ENGINE_VERSION", 0) < 3:
     importlib.reload(ranking_module)
 build_candidate_shortlist = ranking_module.build_candidate_shortlist
 import engine.pick_engine as pick_engine_module
@@ -362,7 +362,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.55 • Team Metric Coverage Validation")
+st.caption("Build 3.56 • Defensive Role Evidence in Shortlist")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -1663,6 +1663,12 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
             shortlist_columns = ["Player", "Team", "Opponent", "Market", "Direction signal",
                                  "Projection", "Model reference line", "Minutes",
                                  "Minutes confidence", "Matchup factor", "Pace factor",
+                                 "Position", "Position defense factor", "Position defense status",
+                                 "Position defense team-games", "Position defense players",
+                                 "Archetype", "Archetype defense factor", "Archetype defense status",
+                                 "Archetype defense team-games", "Archetype defense players",
+                                 "Recent archetype defense factor", "Recent archetype defense status",
+                                 "Recent archetype defense games", "Recent archetype defense players",
                                  "Tracking status", "Tracking sample games", "Tracking blend weight %",
                                  "Opportunity shadow status", "Opportunity shadow projection",
                                  "Opportunity shadow delta", "Opportunity sample alignment",
