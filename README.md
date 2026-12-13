@@ -228,3 +228,13 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - This empirical SD is not the same as out-of-sample calibration of the contextual projection engine. Probability/EV labels remain NOT CALIBRATED.
 - Composite probability calculations now include a continuity-corrected push bucket for whole-number lines; half-point lines have no push. Unsupported market names are rejected.
 - Added CSV exports for full projections, bulk line comparisons and detailed walk-forward forecasts.
+
+
+## Build 3.11 — optical tracking opportunities
+- Added NBA Stats `LeagueDashPtStats` adapters for the `Passing` and `Rebounding` measure families, requested as per-game player data. These are separate from ESPN and remain unavailable if NBA Stats blocks the request.
+- Passing data includes potential assists and passes made; rebounding data includes rebound chances, offensive/defensive chances and chance conversion where supplied.
+- Passing and rebounding requests run independently under a bounded shared timeout. One family can still be used if the other fails; missing metrics are not imputed.
+- NBA Stats player IDs are reconciled to ESPN roster IDs by unique name/team matching. Ambiguous matches remain unmatched.
+- AST projections use potential-assist opportunities and the player's observed assist conversion; REB projections use rebound chances and observed conversion. Opportunity estimates are blended with the existing rate projection using a sample-size-dependent weight, capped at 50%, and require at least 10 tracking games.
+- The UI and diagnostic report expose tracking coverage, opportunity counts, conversion rates, blend weight and source status.
+- This is player-level opportunity context, not a defender assignment, play-type coverage, lineup/on-off model or proof of betting edge. No tracking-derived adjustment is applied when the feed, match or sample is missing.
