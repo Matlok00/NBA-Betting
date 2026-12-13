@@ -1319,9 +1319,25 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                         f"Recent league {rolling_market}/player-game",
                         f"Recent {rolling_market} raw factor",
                         f"Recent {rolling_market} shrunk factor",
+                    ]].copy()
+                    projection_context = st.session_state.get("projections", pd.DataFrame())
+                    trend_columns = [
+                        "Opponent", "Archetype", "Defensive trend status",
                         f"Defensive trend {rolling_market} delta",
                         f"Defensive trend {rolling_market} label",
-                    ]].copy()
+                    ]
+                    if not projection_context.empty and set(trend_columns).issubset(projection_context.columns):
+                        trend_view = projection_context[trend_columns].drop_duplicates(
+                            ["Opponent", "Archetype"]
+                        )
+                        show = show.merge(
+                            trend_view, on=["Opponent", "Archetype"], how="left",
+                            validate="one_to_one"
+                        )
+                    else:
+                        show["Defensive trend status"] = "NO PROJECTION CONTEXT"
+                        show[f"Defensive trend {rolling_market} delta"] = float("nan")
+                        show[f"Defensive trend {rolling_market} label"] = "NO DATA"
                     st.dataframe(show.round(3), use_container_width=True, hide_index=True)
             if rolling_meta.get("errors"):
                 for error in rolling_meta.get("errors", [])[:5]:
