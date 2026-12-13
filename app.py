@@ -569,7 +569,10 @@ if not projections.empty:
             "Kontuzje: ESPN=" + str(inj_meta.get("espn_status", "NO DATA"))
             + " · NBA Official=" + str(inj_meta.get("official_status", "NO DATA"))
             + " · status łączny=" + str(inj_meta.get("status", "NO DATA"))
-            + " · rekordy=" + str(inj_meta.get("rows", 0)) + stale_note
+            + " · rekordy=" + str(inj_meta.get("rows", 0))
+            + " · pobrano ESPN=" + str(inj_meta.get("fetched_at", "?"))
+            + " UTC · raport NBA=" + str(inj_meta.get("official_fetched_at", "?"))
+            + " · metoda=" + str(inj_meta.get("official_discovery", "n/d")) + stale_note
         )
         if inj_meta.get("official_url"):
             st.markdown("[Otwórz pobrany oficjalny raport NBA](" + inj_meta["official_url"] + ")")
