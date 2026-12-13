@@ -157,10 +157,10 @@ def fetch_espn_team_context(team_records, max_workers=8, budget_seconds=12):
     received = len(set(team_df.get("TEAM_ABBREVIATION", pd.Series(dtype=str)).tolist()) |
                    set(opp_df.get("TEAM_ABBREVIATION", pd.Series(dtype=str)).tolist()))
     pace_received = int(team_df.get("PACE", pd.Series(dtype=float)).notna().sum())
-    defense_received = int(
-        (opp_df.get("OPP_PTS", pd.Series(dtype=float)).notna()
-         | opp_df.get("DEF_RATING", pd.Series(dtype=float)).notna()).sum()
-    ) if not opp_df.empty else 0
+    defense_received = int(pd.DataFrame({
+        "OPP_PTS": pd.to_numeric(opp_df.get("OPP_PTS", pd.Series(index=opp_df.index, dtype=float)), errors="coerce"),
+        "DEF_RATING": pd.to_numeric(opp_df.get("DEF_RATING", pd.Series(index=opp_df.index, dtype=float)), errors="coerce"),
+    }).notna().any(axis=1).sum()) if not opp_df.empty else 0
     complete_context = (
         len(records) > 0 and pace_received >= len(records)
         and defense_received >= len(records)
