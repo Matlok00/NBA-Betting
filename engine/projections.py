@@ -439,6 +439,8 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 projection_quality = "CONTEXTUAL — PLAYER TRACKING APPLIED"
             else:
                 projection_quality = "CONTEXTUAL — TRACKING NOT AVAILABLE"
+            if opportunity_info["Tracking blend weight %"] > 0 and "PLAYER TRACKING APPLIED" not in projection_quality:
+                projection_quality += " · PLAYER TRACKING APPLIED"
 
             row = {
                 **output_context,
