@@ -48,3 +48,56 @@ def test_parse_espn_gamelog_supports_minutes_with_seconds():
     assert row is not None
     assert row["MIN"] == 35.5
     assert row["PTS"] == 25
+
+
+
+def test_tracking_source_merges_passing_and_rebounding_by_nba_player_id(monkeypatch):
+    from engine import sources
+
+    passing = pd.DataFrame([{
+        "PLAYER_ID": 1, "PLAYER_NAME": "LeBron James", "TEAM_ABBREVIATION": "LAL",
+        "GP": 20, "MIN": 34.0, "POTENTIAL_AST": 15.0, "AST": 8.5,
+        "PASSES_MADE": 55.0,
+    }])
+    rebounding = pd.DataFrame([{
+        "PLAYER_ID": 1, "PLAYER_NAME": "LeBron James", "TEAM_ABBREVIATION": "LAL",
+        "GP": 19, "MIN": 33.5, "REB_CHANCES": 14.0, "REB": 7.0,
+        "REB_CHANCE_PCT": 50.0, "OREB_CHANCES": 2.0, "DREB_CHANCES": 12.0,
+    }])
+
+    def fake_frames(endpoint_class, **kwargs):
+        return [passing.copy() if kwargs["pt_measure_type"] == "Passing" else rebounding.copy()]
+
+    monkeypatch.setattr(sources, "_nba_stats_frames", fake_frames)
+    sources.fetch_nba_player_tracking_stats.clear()
+    result = sources.fetch_nba_player_tracking_stats("2026-27")
+    assert len(result) == 1
+    row = result.iloc[0]
+    assert row["POTENTIAL_AST"] == 15.0
+    assert row["REB_CHANCES"] == 14.0
+    assert row["TRACKING_GP_PASSING"] == 20
+    assert row["TRACKING_GP_REBOUNDING"] == 19
+    assert bool(row["TRACKING_PASSING_AVAILABLE"])
+    assert bool(row["TRACKING_REBOUNDING_AVAILABLE"])
+
+
+def test_tracking_source_returns_partial_measure_without_fabricating_other_data(monkeypatch):
+    from engine import sources
+
+    passing = pd.DataFrame([{
+        "PLAYER_ID": 1, "PLAYER_NAME": "LeBron James", "TEAM_ABBREVIATION": "LAL",
+        "GP": 20, "MIN": 34.0, "POTENTIAL_AST": 15.0, "AST": 8.5,
+    }])
+
+    def fake_frames(endpoint_class, **kwargs):
+        if kwargs["pt_measure_type"] == "Passing":
+            return [passing.copy()]
+        raise RuntimeError("blocked")
+
+    monkeypatch.setattr(sources, "_nba_stats_frames", fake_frames)
+    sources.fetch_nba_player_tracking_stats.clear()
+    result = sources.fetch_nba_player_tracking_stats("2026-27")
+    assert len(result) == 1
+    assert bool(result.iloc[0]["TRACKING_PASSING_AVAILABLE"])
+    assert not bool(result.iloc[0]["TRACKING_REBOUNDING_AVAILABLE"])
+    assert pd.isna(result.iloc[0].get("REB_CHANCES"))
