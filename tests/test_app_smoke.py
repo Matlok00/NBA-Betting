@@ -108,6 +108,7 @@ def test_full_flow_excludes_injured_player_and_applies_form_and_matchup(patched)
     assert "RECENT FORM BLENDED" in row["Data status"]          # ESPN<->NBA ids were reconciled
     assert row["Matchup status"] == "APPLIED" and row["Pace factor"] != 1.0
     assert "LeBron James" in row["Absent teammates"]
+    assert row["Recommendation status"] == "SHORTLIST ONLY — ROTATION IMPACT NOT MODELED"
 
 
 def test_stale_projection_module_in_memory_is_reloaded(patched):
@@ -161,3 +162,5 @@ def test_injury_feed_outage_is_loud_and_does_not_mark_players_healthy(patched):
     assert any("Feed kontuzji ESPN jest niedostępny" in e.value for e in at.error)
     proj = at.session_state["projections"]
     assert set(proj["Availability"]) == {"NO DATA"}
+    assert not proj["Eligible"].any()
+    assert set(proj["Recommendation status"]) == {"EXCLUDED — AVAILABILITY"}
