@@ -107,3 +107,20 @@ def test_espn_rotation_parser_extracts_game_id_date_and_minutes():
     assert rows[0]["FTA"] == 4
     assert rows[0]["STL"] == 2
     assert rows[0]["BLK"] == 1
+
+
+def test_rotation_history_uses_nearest_before_and_after_within_window():
+    logs = history_frame(absent_games=(6, 7, 8))
+    # A short window excludes the distant boundary games, but preserves the
+    # local non-appearance signal where the teammate is observed both sides.
+    history = build_rotation_history(
+        logs, roster_frame(), as_of_date="2026-12-01", active_window_days=4
+    )
+    target = history[history["PLAYER_ID"] == "p1"]
+    absent_count = sum("p2" in ids for ids in target["ABSENT_IDS"])
+    assert absent_count == 3
+
+
+def test_rotation_engine_version_is_current():
+    from engine.rotation import ROTATION_ENGINE_VERSION
+    assert ROTATION_ENGINE_VERSION >= 2
