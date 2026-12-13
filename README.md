@@ -502,3 +502,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Forecast market names are normalized for case and surrounding whitespace before exact joins.
 - Added regression coverage for null-like identifiers, infinite lines/odds and market normalization.
 - This hardens archive matching and research metrics; it does not create missing historical data or certify probability calibration.
+
+
+## Build 3.44 — roster identity integrity
+- Roster validation now rejects literal null-like player IDs (`nan`, `none`, `null`, `<na>`, `nat`) in addition to actual missing IDs.
+- Invalid identity rows are counted in the existing invalid-ID and dropped-row diagnostics before duplicate detection or team joins.
+- Added regression coverage proving null-like strings cannot enter the validated slate roster.
+- This closes a data-identity hole; it does not change player projections or infer missing identities.
