@@ -549,6 +549,7 @@ if not projections.empty:
                     "Recent 10 avg": "Średnia z ostatnich 10 meczów",
                     "Recent trend %": "Zmiana tempa produkcji względem sezonu (%)",
                     "Recent form weight %": "Waga formy L5/L10 w projekcji (%)",
+                    "Recent sample games": "Liczba meczów w próbie ostatniej formy",
                     "Season minutes": "Średnia minut sezonu",
                     "Recent 10 minutes": "Minuty w ostatnich 10 meczach",
                     "Recent 5 minutes": "Minuty w ostatnich 5 meczach",
