@@ -240,6 +240,167 @@ def fetch_nba_player_tracking_stats(season, budget_seconds=9):
     return result
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_nba_season_matchups(team_matchups, season, max_workers=12, budget_seconds=10):
+    """Fetch historical offensive-player vs defensive-player matchup rows for slate pairings."""
+    from concurrent.futures import ThreadPoolExecutor, wait
+    from nba_api.stats.endpoints import leagueseasonmatchups
+    from nba_api.stats.static import teams as nba_teams
+
+    team_id_by_abbr = {
+        canonical_team_abbr(team.get("abbreviation")): int(team["id"])
+        for team in nba_teams.get_teams()
+    }
+    pairs = []
+    for offense, defense in team_matchups or ():
+        offense, defense = canonical_team_abbr(offense), canonical_team_abbr(defense)
+        if offense and defense and offense != defense:
+            pairs.append((offense, defense))
+    pairs = list(dict.fromkeys(pairs))
+    if not pairs:
+        return pd.DataFrame()
+
+    def fetch_pair(pair):
+        offense, defense = pair
+        if offense not in team_id_by_abbr or defense not in team_id_by_abbr:
+            raise ValueError(f"Brak NBA team ID dla {offense} / {defense}")
+        frame = _nba_stats_frames(
+            leagueseasonmatchups.LeagueSeasonMatchups,
+            timeout_seconds=8,
+            season=season,
+            season_type_playoffs="Regular Season",
+            per_mode_simple="Totals",
+            off_team_id_nullable=team_id_by_abbr[offense],
+            def_team_id_nullable=team_id_by_abbr[defense],
+        )[0]
+        if frame is None or frame.empty:
+            return pd.DataFrame()
+        required = {"OFF_PLAYER_ID", "OFF_PLAYER_NAME", "DEF_PLAYER_ID",
+                    "DEF_PLAYER_NAME", "MATCHUP_MIN", "PARTIAL_POSS"}
+        if not required.issubset(frame.columns):
+            raise ValueError("LeagueSeasonMatchups: brak wymaganych kolumn matchupowych")
+        result = frame.copy()
+        result["OFF_TEAM_ABBREVIATION"] = offense
+        result["DEF_TEAM_ABBREVIATION"] = defense
+        numeric = [
+            "GP", "MATCHUP_MIN", "PARTIAL_POSS", "PLAYER_PTS", "TEAM_PTS",
+            "MATCHUP_AST", "MATCHUP_TOV", "MATCHUP_BLK", "MATCHUP_FGM",
+            "MATCHUP_FGA", "MATCHUP_FG_PCT", "MATCHUP_FG3M", "MATCHUP_FG3A",
+            "MATCHUP_FG3_PCT", "HELP_BLK", "HELP_FGM", "HELP_FGA",
+            "HELP_FG_PERC", "MATCHUP_FTM", "MATCHUP_FTA", "SFL",
+        ]
+        for col in numeric:
+            if col in result.columns:
+                result[col] = pd.to_numeric(result[col], errors="coerce")
+        return result
+
+    pool = ThreadPoolExecutor(max_workers=max(1, min(int(max_workers), 16)))
+    futures = {pool.submit(fetch_pair, pair): pair for pair in pairs}
+    done, pending = wait(futures, timeout=max(1, int(budget_seconds)))
+    frames, errors = [], []
+    for future in done:
+        pair = futures[future]
+        try:
+            frame = future.result()
+            if not frame.empty:
+                frames.append(frame)
+        except Exception as exc:
+            errors.append(f"{pair[0]} vs {pair[1]}: {type(exc).__name__}: {exc}")
+    for future in pending:
+        future.cancel()
+        errors.append(f"{futures[future][0]} vs {futures[future][1]}: TIMEOUT")
+    pool.shutdown(wait=False, cancel_futures=True)
+    result = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    if not result.empty:
+        result = result.drop_duplicates(
+            ["OFF_TEAM_ABBREVIATION", "DEF_TEAM_ABBREVIATION",
+             "OFF_PLAYER_ID", "DEF_PLAYER_ID"], keep="last"
+        )
+    result.attrs["status"] = "OK" if len(frames) == len(pairs) and not errors else (
+        "PARTIAL" if not result.empty else "UNAVAILABLE"
+    )
+    result.attrs["requested_pairs"] = len(pairs)
+    result.attrs["received_pairs"] = len(frames)
+    result.attrs["errors"] = errors[:20]
+    return result
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_nba_playtype_context(season, play_types=None, max_workers=10, budget_seconds=10):
+    """Fetch player offensive and team defensive Synergy PPP by play type."""
+    from concurrent.futures import ThreadPoolExecutor, wait
+    from nba_api.stats.endpoints import synergyplaytypes
+
+    selected = tuple(play_types or (
+        "PRBallHandler", "PRRollman", "Transition", "Spotup", "Isolation"
+    ))
+    jobs = [(play_type, grouping, entity) for play_type in selected
+            for grouping, entity in (("offensive", "P"), ("defensive", "T"))]
+
+    def fetch_one(job):
+        play_type, grouping, entity = job
+        frame = _nba_stats_frames(
+            synergyplaytypes.SynergyPlayTypes,
+            timeout_seconds=8,
+            season=season,
+            season_type_all_star="Regular Season",
+            per_mode_simple="Totals",
+            player_or_team_abbreviation=entity,
+            type_grouping_nullable=grouping,
+            play_type_nullable=play_type,
+        )[0]
+        if frame is None or frame.empty:
+            return grouping, play_type, pd.DataFrame()
+        identity = (["PLAYER_ID", "PLAYER_NAME", "TEAM_ABBREVIATION"]
+                    if entity == "P" else ["TEAM_ID", "TEAM_NAME", "TEAM_ABBREVIATION"])
+        required = set(identity + ["GP", "POSS", "PPP", "POSS_PCT"])
+        if not required.issubset(frame.columns):
+            raise ValueError(
+                f"Synergy {grouping}/{play_type}: brak kolumn "
+                + ", ".join(sorted(required - set(frame.columns)))
+            )
+        keep = identity + ["PLAY_TYPE", "TYPE_GROUPING", "GP", "POSS", "PPP",
+                           "POSS_PCT", "PTS", "FGA", "FGM", "FGMX"]
+        result = frame[[col for col in keep if col in frame.columns]].copy()
+        result["PLAY_TYPE"] = play_type
+        result["TYPE_GROUPING"] = grouping
+        for col in ("GP", "POSS", "PPP", "POSS_PCT", "PTS", "FGA", "FGM", "FGMX"):
+            if col in result.columns:
+                result[col] = pd.to_numeric(result[col], errors="coerce")
+        return grouping, play_type, result
+
+    pool = ThreadPoolExecutor(max_workers=max(1, min(int(max_workers), 20)))
+    futures = {pool.submit(fetch_one, job): job for job in jobs}
+    done, pending = wait(futures, timeout=max(1, int(budget_seconds)))
+    offense_frames, defense_frames, errors = [], [], []
+    for future in done:
+        job = futures[future]
+        try:
+            grouping, _, frame = future.result()
+            if not frame.empty:
+                (offense_frames if grouping == "offensive" else defense_frames).append(frame)
+        except Exception as exc:
+            errors.append(f"{job[0]} {job[1]}: {type(exc).__name__}: {exc}")
+    for future in pending:
+        future.cancel()
+        errors.append(f"{futures[future][0]} {futures[future][1]}: TIMEOUT")
+    pool.shutdown(wait=False, cancel_futures=True)
+    offense = pd.concat(offense_frames, ignore_index=True) if offense_frames else pd.DataFrame()
+    defense = pd.concat(defense_frames, ignore_index=True) if defense_frames else pd.DataFrame()
+    expected = len(jobs)
+    received = len(offense_frames) + len(defense_frames)
+    meta = {
+        "status": "OK" if received == expected and not errors else (
+            "PARTIAL" if received else "UNAVAILABLE"
+        ),
+        "requested": expected,
+        "received": received,
+        "play_types": list(selected),
+        "errors": errors[:20],
+    }
+    return {"player_offense": offense, "team_defense": defense, "meta": meta}
+
+
 def _parse_espn_gamelog_payload(payload, player_id, player_name, team_abbr, last_n_games):
     """Parse ESPN Web API v3 NBA athlete gamelog into a per-game stat average row."""
     labels = payload.get("labels") or payload.get("names") or []
