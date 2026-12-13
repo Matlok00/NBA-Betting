@@ -11,7 +11,7 @@ import pandas as pd
 from .defensive_profiles import MARKET_MAP, STAT_COLUMNS, classify_archetype
 from .teams import canonical_team_abbr
 
-ROLLING_DEFENSE_VERSION = 2
+ROLLING_DEFENSE_VERSION = 3
 DEFAULT_WINDOW_GAMES = 10
 MIN_WINDOW_GAMES = 5
 MIN_PLAYERS = 3
@@ -256,4 +256,79 @@ def attach_rolling_archetype_defense_context(projections, roster_with_roles, pro
     })
     result = result.merge(use, on=["Opponent", "Archetype"], how="left", validate="many_to_one")
     result["Recent archetype defense status"] = result["Recent archetype defense status"].fillna("NO MATCHUP SAMPLE")
+    return result
+
+
+
+TREND_DELTA_THRESHOLD = 0.04
+
+
+def attach_defensive_trend_context(projections, rolling_profile, season_profile):
+    """Compare recent and season opponent factors; descriptive only, no projection changes."""
+    if projections is None or projections.empty:
+        return pd.DataFrame() if projections is None else projections.copy()
+    result = projections.copy()
+    derived = ["Defensive trend status"] + [
+        name for market in MARKET_MAP
+        for name in (f"Defensive trend {market} delta", f"Defensive trend {market} label")
+    ]
+    result = result.drop(columns=derived, errors="ignore")
+    if "Opponent" not in result.columns or "Archetype" not in result.columns:
+        result["Defensive trend status"] = "NO MATCHUP KEYS"
+        return result
+    if rolling_profile is None or rolling_profile.empty or season_profile is None or season_profile.empty:
+        result["Defensive trend status"] = "NO COMPARABLE HISTORY"
+        return result
+
+    recent_factors = [f"Recent {market} raw factor" for market in MARKET_MAP]
+    season_factors = [f"{market} factor" for market in MARKET_MAP]
+    recent = rolling_profile[[
+        "Opponent", "Archetype", "Status", "Games in window", "Players",
+        "Baseline opponents", *recent_factors,
+    ]].rename(columns={
+        "Status": "_recent_status",
+        "Games in window": "_recent_games",
+        "Players": "_recent_players",
+        "Baseline opponents": "_recent_baseline_opponents",
+        **{f"Recent {market} raw factor": f"_recent_{market}" for market in MARKET_MAP},
+    })
+    season = season_profile[[
+        "Opponent", "Archetype", "Status", "Team-games", "Players", *season_factors,
+    ]].rename(columns={
+        "Status": "_season_status",
+        "Team-games": "_season_games",
+        "Players": "_season_players",
+        **{f"{market} factor": f"_season_{market}" for market in MARKET_MAP},
+    })
+    context = recent.merge(
+        season, on=["Opponent", "Archetype"], how="inner", validate="one_to_one"
+    )
+    result = result.merge(
+        context, on=["Opponent", "Archetype"], how="left", validate="many_to_one"
+    )
+    enough = (
+        result["_recent_status"].eq("SUFFICIENT SAMPLE")
+        & result["_season_status"].eq("SUFFICIENT SLATE SAMPLE")
+    )
+    labels = []
+    for market in MARKET_MAP:
+        delta_col = f"Defensive trend {market} delta"
+        label_col = f"Defensive trend {market} label"
+        recent_col, season_col = f"_recent_{market}", f"_season_{market}"
+        delta = pd.to_numeric(result[recent_col], errors="coerce") - pd.to_numeric(
+            result[season_col], errors="coerce"
+        )
+        valid = enough & delta.notna()
+        result[delta_col] = delta.where(valid).round(4)
+        result[label_col] = "NO COMPARABLE SAMPLE"
+        result.loc[valid & (delta >= TREND_DELTA_THRESHOLD), label_col] = "DEFENSE WORSENING"
+        result.loc[valid & (delta <= -TREND_DELTA_THRESHOLD), label_col] = "DEFENSE IMPROVING"
+        result.loc[valid & (delta.abs() < TREND_DELTA_THRESHOLD), label_col] = "STABLE"
+        labels.append(label_col)
+    result["Defensive trend status"] = (
+        "COMPARABLE HISTORY" if bool(enough.any()) else "INSUFFICIENT COMPARABLE HISTORY"
+    )
+    result = result.drop(columns=[
+        col for col in result.columns if col.startswith("_recent_") or col.startswith("_season_")
+    ], errors="ignore")
     return result
