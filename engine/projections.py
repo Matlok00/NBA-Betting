@@ -81,6 +81,26 @@ def _shot_opportunity_projection(season_row, row10, row5, min_season, min10,
     per-minute market baseline rather than silently treating missing shots as zero.
     """
     stats = ("FGA", "FG3A", "FGM", "FG3M", "FTA", "FTM")
+    # Validate each provider window before blending. A bad season value must not
+    # be hidden by a plausible recent sample (or vice versa).
+    for source_row in (season_row, row10, row5):
+        if source_row is None:
+            continue
+        source_values = {stat: num(source_row, stat) for stat in stats}
+        for stat, value in source_values.items():
+            if value is not None and value < 0:
+                return {"status": "INCONSISTENT — PER-MINUTE FALLBACK"}
+        fga, fg3a = source_values["FGA"], source_values["FG3A"]
+        fgm, fg3m = source_values["FGM"], source_values["FG3M"]
+        fta, ftm = source_values["FTA"], source_values["FTM"]
+        if ((fga is not None and fg3a is not None and fg3a > fga + 1e-6)
+                or (fga is not None and fgm is not None and fgm > fga + 1e-6)
+                or (fg3a is not None and fg3m is not None and fg3m > fg3a + 1e-6)
+                or (fgm is not None and fg3m is not None and fg3m > fgm + 1e-6)
+                or (fta is not None and ftm is not None and ftm > fta + 1e-6)
+                or (fga is not None and fg3a is not None and fgm is not None
+                    and fg3m is not None and fgm - fg3m > fga - fg3a + 1e-6)):
+            return {"status": "INCONSISTENT — PER-MINUTE FALLBACK"}
     rates = {}
     for stat in stats:
         rate, _, _, _ = _rate_projection(
