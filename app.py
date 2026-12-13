@@ -12,6 +12,7 @@ if (not hasattr(source_module, "fetch_espn_player_recent_form")
         or not hasattr(source_module, "fetch_espn_rotation_game_logs")):
     importlib.reload(source_module)
 from engine.budget import run_within_budget
+from engine.data_quality import validate_player_roster
 from engine.injuries import apply_availability, fetch_espn_injuries
 from engine.players import match_recent_to_espn
 from engine.rotation import estimate_rotation_adjustments
@@ -299,33 +300,20 @@ if games:
                         errors.insert(0,"ESPN nie zwrócił żadnych statystyk zawodników. Sprawdź format odpowiedzi ESPN lub pobieranie rosterów.")
                         st.session_state.source_errors=errors
                     else:
-                        # Data-integrity checks: do not silently treat duplicate or incomplete records as clean.
-                        players = players.copy()
-                        if "TEAM_ABBREVIATION" in players.columns:
-                            players["TEAM_ABBREVIATION"] = players["TEAM_ABBREVIATION"].map(canonical_team_abbr)
-                        if "PLAYER_ID" in players.columns:
-                            duplicate_ids = int(players["PLAYER_ID"].astype(str).duplicated().sum())
-                        else:
-                            duplicate_ids = 0
-                        required_cols = [c for c in ["MIN", "PTS", "REB", "AST"] if c in players.columns]
-                        missing_cells = int(players[required_cols].isna().sum().sum()) if required_cols else 0
-                        team_counts = players.groupby("TEAM_ABBREVIATION")["PLAYER_ID"].nunique().sort_values(ascending=False).to_dict() if "TEAM_ABBREVIATION" in players.columns and "PLAYER_ID" in players.columns else {}
+                        # Validate the roster as a whole before joining injuries, recent form or opponents.
+                        # Unexpected teams and duplicate/invalid ESPN IDs are excluded, not silently trusted.
                         expected_teams = sorted(set(
                             [canonical_team_abbr(g.get("away")) for g in games] +
                             [canonical_team_abbr(g.get("home")) for g in games]
                         ) - {""})
-                        found_teams = sorted(set(players["TEAM_ABBREVIATION"].dropna().astype(str))) if "TEAM_ABBREVIATION" in players.columns else []
-                        missing_teams = sorted(set(expected_teams) - set(found_teams))
-                        unexpected_teams = sorted(set(found_teams) - set(expected_teams))
+                        players, roster_quality = validate_player_roster(players, expected_teams)
+                        if players.empty:
+                            raise RuntimeError("Po walidacji rosterów nie pozostały żadne poprawne rekordy zawodników.")
+                        team_counts = players.groupby("TEAM_ABBREVIATION")["PLAYER_ID"].nunique().sort_values(ascending=False).to_dict()
                         st.session_state.data_quality = {
-                            "unique_players": int(players["PLAYER_ID"].astype(str).nunique()) if "PLAYER_ID" in players.columns else len(players),
-                            "duplicate_ids": duplicate_ids,
-                            "missing_core_values": missing_cells,
-                            "teams_found": int(players["TEAM_ABBREVIATION"].nunique()) if "TEAM_ABBREVIATION" in players.columns else 0,
-                            "expected_teams": expected_teams,
-                            "found_teams": found_teams,
-                            "missing_teams": missing_teams,
-                            "unexpected_teams": unexpected_teams,
+                            **roster_quality,
+                            "unique_players": int(players["PLAYER_ID"].nunique()),
+                            "teams_found": int(players["TEAM_ABBREVIATION"].nunique()),
                             "team_counts": team_counts
                         }
                         # NBA Stats can be slow or unreachable from the cloud, so its four tables (form L10/L5,
@@ -526,10 +514,16 @@ if not projections.empty:
             q2.metric("Zduplikowane ID", dq.get("duplicate_ids", 0))
             q3.metric("Brakujące wartości bazowe", dq.get("missing_core_values", 0))
             q4.metric("Drużyny w danych", dq.get("teams_found", 0))
-            if dq.get("duplicate_ids", 0) or dq.get("missing_core_values", 0):
-                st.warning("Dane wymagają kontroli — część rekordów jest zduplikowana lub niekompletna.")
+            if dq.get("duplicate_ids", 0) or dq.get("invalid_ids", 0) or dq.get("unexpected_rows_dropped", 0) or dq.get("missing_teams"):
+                st.warning("Roster wymaga uwagi: odrzucone rekordy=" + str(dq.get("rows_dropped", 0))
+                           + ", brakujące drużyny=" + str(len(dq.get("missing_teams", [])))
+                           + ". Projekcje obejmują wyłącznie rekordy z poprawnym ID i drużyną z terminarza.")
             else:
-                st.success("Podstawowe kontrole kompletności przeszły pomyślnie. Nie jest to jeszcze niezależna weryfikacja statystyk ESPN.")
+                st.success("Kontrola tożsamości rosterów przeszła: ID są unikalne, a drużyny zgodne z terminarzem. To nie jest niezależna weryfikacja statystyk.")
+            if dq.get("unexpected_teams"):
+                st.error("Odrzucono zawodników z drużyn spoza terminarza: " + ", ".join(dq["unexpected_teams"]))
+            if dq.get("invalid_ids") or dq.get("duplicate_ids"):
+                st.warning("Niepoprawne lub powielone ID ESPN: " + str(dq.get("invalid_ids", 0) + dq.get("duplicate_ids", 0)))
             st.write("**Zawodnicy z formą po połączeniu NBA Stats + ESPN Game Logs:** L5: " + str(st.session_state.get("recent5_count", 0)) + " · L10: " + str(st.session_state.get("recent10_count", 0)))
             st.caption("Adapter NBA Stats: " + str(NBA_STATS_SOURCE_VERSION) + " · wspólny limit skanu: " + str(NBA_STATS_BUDGET_SECONDS) + " s.")
             rotation_meta = st.session_state.get("rotation_meta", {})
