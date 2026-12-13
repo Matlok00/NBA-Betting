@@ -33,3 +33,18 @@ def test_parse_espn_gamelog_returns_no_data_for_empty_payload():
     assert _parse_espn_gamelog_payload(
         {"labels": ["MIN", "PTS"], "events": []}, "123", "Test Player", "BOS", 5
     ) is None
+
+
+
+def test_parse_espn_gamelog_supports_minutes_with_seconds():
+    payload = {
+        "labels": ["DATE", "OPP", "RESULT", "MIN", "FG", "3PT", "FT", "REB", "AST", "STL", "BLK", "PTS"],
+        "events": [{
+            "id": "g1", "date": "2026-12-12T00:00Z",
+            "stats": ["35:30", "9-18", "3-7", "4-4", "8", "6", "1", "1", "25"],
+        }],
+    }
+    row = _parse_espn_gamelog_payload(payload, "123", "Test Player", "BOS", 5)
+    assert row is not None
+    assert row["MIN"] == 35.5
+    assert row["PTS"] == 25
