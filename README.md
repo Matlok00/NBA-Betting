@@ -387,3 +387,13 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Opportunity-derived AST/REB values are now a separate **shadow projection**. They no longer change the primary projection, fair line, or downstream probabilities/shortlist.
 - The previous blend weight is retained only as a research-weight diagnostic; applied tracking blend is explicitly 0%.
 - Promotion into the primary model requires walk-forward, out-of-sample evidence of incremental accuracy by market and sample-size tier.
+
+
+## Build 3.30 — Opportunity integrity and shortlist diagnostics
+
+- Validates tracking opportunity and actual-stat sample alignment when ESPN season AST/REB is used as the conversion numerator.
+- Rejects materially mismatched tracking/ESPN GP or average-minute windows instead of calculating a misleading conversion rate.
+- Adds per-36 opportunity and actual-stat rates with plausibility gates.
+- Exposes opportunity shadow projection, delta, conversion, sample alignment, and rate diagnostics in the candidate shortlist.
+- Opportunity shadow signals remain diagnostic only: they do not alter the primary projection, ranking score, fair line, or betting probability.
+- Offline tests cover sample mismatch rejection, implausible rates, and shortlist visibility without ranking influence.
