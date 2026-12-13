@@ -208,17 +208,23 @@ def attach_rolling_archetype_defense_context(projections, roster_with_roles, pro
         "Recent archetype defense players",
     ] + [f"Recent Archetype {market} factor" for market in MARKET_MAP]
     result = result.drop(columns=derived, errors="ignore")
-    if "Archetype" not in roster_with_roles.columns or profile is None or profile.empty:
+    if profile is None or profile.empty:
         result["Recent archetype defense status"] = "NO DATA"
         return result
-    roles = roster_with_roles[["PLAYER_ID", "Archetype"]].copy()
-    roles["Player ID"] = roles["PLAYER_ID"].astype(str)
-    roles = roles[["Player ID", "Archetype"]].drop_duplicates("Player ID")
-    if "Player ID" not in result.columns:
-        result["Recent archetype defense status"] = "NO PLAYER ID"
-        return result
-    result["Player ID"] = result["Player ID"].astype(str)
-    result = result.merge(roles, on="Player ID", how="left", validate="many_to_one")
+    # The main archetype enrichment runs immediately before this function in the app.
+    # Reuse its Archetype column to avoid creating Archetype_x / Archetype_y on merge.
+    if "Archetype" not in result.columns:
+        if "Archetype" not in roster_with_roles.columns:
+            result["Recent archetype defense status"] = "NO ROLE MAPPING"
+            return result
+        roles = roster_with_roles[["PLAYER_ID", "Archetype"]].copy()
+        roles["Player ID"] = roles["PLAYER_ID"].astype(str)
+        roles = roles[["Player ID", "Archetype"]].drop_duplicates("Player ID")
+        if "Player ID" not in result.columns:
+            result["Recent archetype defense status"] = "NO PLAYER ID"
+            return result
+        result["Player ID"] = result["Player ID"].astype(str)
+        result = result.merge(roles, on="Player ID", how="left", validate="many_to_one")
     factors = [f"Recent {market} shrunk factor" for market in MARKET_MAP]
     use = profile[[
         "Opponent", "Archetype", "Games in window", "Players", "Status", *factors
