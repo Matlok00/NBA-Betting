@@ -9,7 +9,8 @@ import requests
 import pandas as pd
 import streamlit as st
 
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.6)"}
+ESPN_TEAM_CONTEXT_VERSION = 2
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.31)"}
 
 # Keys are deliberately conservative: only labels with an unambiguous meaning map.
 _TEAM_ALIASES = {
@@ -18,6 +19,20 @@ _TEAM_ALIASES = {
     "offensiverating": "OFF_RATING",
     "defrating": "DEF_RATING", "defensiveefficiency": "DEF_RATING", "defensiverating": "DEF_RATING",
     "netrating": "NET_RATING",
+    "pointspergame": "TEAM_PTS", "points": "TEAM_PTS",
+    "reboundspergame": "TEAM_REB", "rebounds": "TEAM_REB",
+    "assistspergame": "TEAM_AST", "assists": "TEAM_AST",
+    "stealspergame": "TEAM_STL", "steals": "TEAM_STL",
+    "blockspergame": "TEAM_BLK", "blocks": "TEAM_BLK",
+    "fieldgoalsattemptedpergame": "TEAM_FGA", "averagefieldgoalsattempted": "TEAM_FGA",
+    "fieldgoalsmadepergame": "TEAM_FGM", "averagefieldgoalsmade": "TEAM_FGM",
+    "threepointfieldgoalsattemptedpergame": "TEAM_FG3A",
+    "averagethreepointfieldgoalsattempted": "TEAM_FG3A",
+    "threepointfieldgoalsmadepergame": "TEAM_FG3M",
+    "averagethreepointfieldgoalsmade": "TEAM_FG3M",
+    "freethrowsattemptedpergame": "TEAM_FTA", "averagefreethrowsattempted": "TEAM_FTA",
+    "freethrowsmadepergame": "TEAM_FTM", "averagefreethrowsmade": "TEAM_FTM",
+    "turnoverspergame": "TEAM_TOV", "turnovers": "TEAM_TOV",
 }
 _OPP_ALIASES = {
     "opppoints": "OPP_PTS", "pointsagainst": "OPP_PTS",
@@ -73,6 +88,12 @@ def parse_espn_team_context(payload, team_abbr):
             raw = item.get("per_game_display_value")
         if raw is None:
             raw = item.get("average")
+        explicit_rate_label = any(
+            ("pergame" in _key(label) or _key(label).startswith("average"))
+            for label in labels if label is not None
+        )
+        if raw is None and explicit_rate_label:
+            raw = item.get("value")
         try:
             value = float(raw)
         except (TypeError, ValueError):
@@ -135,10 +156,21 @@ def fetch_espn_team_context(team_records, max_workers=8, budget_seconds=12):
     team_df, opp_df = pd.DataFrame(rows_team), pd.DataFrame(rows_opp)
     received = len(set(team_df.get("TEAM_ABBREVIATION", pd.Series(dtype=str)).tolist()) |
                    set(opp_df.get("TEAM_ABBREVIATION", pd.Series(dtype=str)).tolist()))
+    pace_received = int(team_df.get("PACE", pd.Series(dtype=float)).notna().sum())
+    defense_received = int(
+        (opp_df.get("OPP_PTS", pd.Series(dtype=float)).notna()
+         | opp_df.get("DEF_RATING", pd.Series(dtype=float)).notna()).sum()
+    ) if not opp_df.empty else 0
+    complete_context = (
+        len(records) > 0 and pace_received >= len(records)
+        and defense_received >= len(records)
+    )
     return team_df, opp_df, {
-        "status": "OK" if received == len(records) else ("PARTIAL" if received else "UNAVAILABLE"),
+        "status": "OK" if complete_context else ("PARTIAL" if received else "UNAVAILABLE"),
         "requested": len(records), "received": received, "timed_out": len(pending),
+        "pace_received": pace_received, "defense_received": defense_received,
         "team_metrics": sorted(c for c in team_df.columns if c != "TEAM_ABBREVIATION"),
         "opponent_metrics": sorted(c for c in opp_df.columns if c != "TEAM_ABBREVIATION"),
+        "team_rate_metrics": sorted(c for c in team_df.columns if c.startswith("TEAM_")),
         "errors": errors[:20],
     }
