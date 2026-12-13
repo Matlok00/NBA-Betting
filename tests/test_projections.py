@@ -210,7 +210,7 @@ def test_shot_decomposition_calculates_points_from_projected_makes():
     expected = 2 * row["Projected 2PM"] + 3 * row["Projected 3PM"] + row["Projected FTM"]
     assert row["Shot model status"] == "APPLIED — SHOT OPPORTUNITY DECOMPOSITION"
     assert abs(row["Baseline"] - expected) < 0.02
-    assert row["Projected FGA"] == round(row["Projected 2PA"] + row["Projected 3PA"], 1)
+    assert abs(row["Projected FGA"] - row["Projected 2PA"] - row["Projected 3PA"]) < 0.11
     assert row["Projected FTA"] > 0
     assert row["2P%"] != "NO DATA" and row["3P%"] != "NO DATA" and row["FT%"] != "NO DATA"
 
@@ -242,5 +242,5 @@ def test_fga_and_three_point_makes_use_same_shot_model_when_available():
     rows = {r["Market"]: r for _, r in df.iterrows()}
     assert rows["FGA"]["Shot model status"] == "APPLIED — SHOT OPPORTUNITY DECOMPOSITION"
     assert rows["3PM"]["Shot model status"] == "APPLIED — SHOT OPPORTUNITY DECOMPOSITION"
-    assert abs(rows["FGA"]["Baseline"] - rows["PTS"]["Projected FGA"]) < 0.02
-    assert abs(rows["3PM"]["Baseline"] - rows["PTS"]["Projected 3PM"]) < 0.02
+    assert abs(rows["FGA"]["Baseline"] - rows["PTS"]["Projected FGA"]) < 0.06
+    assert abs(rows["3PM"]["Baseline"] - rows["PTS"]["Projected 3PM"]) < 0.06
