@@ -306,3 +306,14 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Position context is attached to projection rows for inspection and CSV export, but **does not change projections or shortlist scores** in this build.
 - Important scope limitation: the sample contains players on the current slate rosters only, not all 30 NBA teams. Historical logs are grouped using each player's current ESPN roster position, not a reconstructed position for each past game. It is therefore a directional, sample-limited context layer, not a complete league-wide Defense-vs-Position metric.
 - Offline tests cover position normalization, game-level aggregation, minimum sample gates, projection attachment and the app workflow. They do not prove live ESPN endpoint availability or predictive value.
+
+
+## Build 3.19 — archetype defense + synthetic 30-team validation corpus
+- Added a player-archetype classifier using pre-cutoff per-game logs: primary creator, perimeter shooter, rim attacker, rebounder, rim protector and two-way wing. Classification requires at least five historical games and explicit required inputs; incomplete records remain UNKNOWN.
+- Added opponent × archetype defensive profiles for PTS, REB, AST, 3PM, 3PA, FGA, FTA, STL and BLK. Metrics are reported as observed per-player-game rates, not team totals, because the current ESPN log fetch is limited to current-slate rosters.
+- Added strict exclusive as_of_date filtering for role classification and opponent profiles. Logs on or after the selected slate date are excluded.
+- Integrated position + archetype analysis into one manual app action. It reuses the same ESPN game-log fetch, displays separate sample coverage and errors, and attaches context columns to projections for inspection/export.
+- No archetype or positional defensive factor changes the model projection or shortlist score yet. These signals need real-data coverage and out-of-sample validation first.
+- Corrected the Build 3.18 position profile: it now reports observed per-player-game averages instead of summing only the subset of current-slate roster players and presenting that as full opponent team allowance.
+- Added deterministic synthetic league corpus: 30 teams, 450 players, five role archetypes, 3,600 player-game rows and deliberate matchup signals (ATL vs rim protectors / primary creators). This is test-only data, never used in live app projections.
+- Tests cover role classification, full-league synthetic coverage, injected signal detection, date leakage, missing-date rejection, minimum sample gates, per-player-game interpretation and app integration.
