@@ -421,7 +421,11 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                         "Projected rebound chances": round(adjusted_chances, 2),
                         "Rebound chance conversion %": round(opportunity["conversion_pct"], 1),
                         "Opportunity-based projection": round(adjusted_chances * opportunity["conversion_pct"] / 100.0, 2),
-                        "Tracking blend weight %": round(weight * 100, 1),
+                        "Tracking blend weight %": 0.0,
+                        "Opportunity research weight %": round(weight * 100, 1),
+                        "Opportunity shadow projection": round(projected_opportunity, 2),
+                        "Opportunity shadow delta": round(projected_opportunity - projection, 2),
+                        "Opportunity shadow status": "SHADOW ONLY — NOT VALIDATED OOS",
                     })
             # Volatility remains empirical/proxy-based and is not a calibrated probability.
             cv = {"PTS": 0.28, "REB": 0.34, "AST": 0.40, "3PM": 0.58, "FGA": 0.24, "STL": 0.75, "BLK": 0.85}[market]
