@@ -279,7 +279,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.16 • Multi-Source Team Context • Market-Specific Coverage • PBP Stats Backup • Matchups • Tracking")
+st.caption("Build 3.17 • Expanded Opponent Defense • PBP Stats Totals • Matchups • Tracking")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -570,7 +570,45 @@ if games:
                             except Exception as exc:
                                 pbp_meta = {"status": "ERROR", "requested": len(expected_teams),
                                             "received": 0, "errors": [f"{type(exc).__name__}: {exc}"]}
+                        # PBP Stats get-totals provides opponent box-score totals and possession
+                        # counts. Normalize counts to a pace-equivalent per-game rate and use them
+                        # only for market columns still missing after NBA Stats / ESPN / PBP summary.
+                        market_defense_columns = [
+                            "OPP_REB", "OPP_AST", "OPP_FG3M", "OPP_FGA",
+                            "OPP_STL", "OPP_BLK", "OPP_TOV", "OPP_OREB", "OPP_DREB", "OPP_FTA"
+                        ]
+                        current_market_coverage = {
+                            col: int(opponent_stats[col].notna().sum())
+                            if not opponent_stats.empty and col in opponent_stats.columns else 0
+                            for col in market_defense_columns
+                        }
+                        pbp_totals_meta = {"status": "NOT NEEDED", "requested_teams": len(expected_teams),
+                                           "received_teams": 0, "recognized_provider_fields": [],
+                                           "output_metrics": [], "observed_columns": [], "errors": []}
+                        if any(current_market_coverage[col] < len(expected_teams)
+                               for col in market_defense_columns):
+                            try:
+                                with st.spinner("Pobieram rozszerzoną defensywę rywali z PBP Stats (zbiórki, asysty, rzuty, straty, przechwyty, bloki)..."):
+                                    pbp_totals, pbp_totals_meta = (
+                                        pbpstats_context_module.fetch_pbpstats_opponent_totals(
+                                            season_year, team_stats, tuple(sorted(expected_teams)),
+                                            timeout_seconds=8
+                                        )
+                                    )
+                                if not pbp_totals.empty:
+                                    primary = opponent_stats.set_index("TEAM_ABBREVIATION") if not opponent_stats.empty else pd.DataFrame()
+                                    fallback = pbp_totals.set_index("TEAM_ABBREVIATION")
+                                    opponent_stats = primary.combine_first(fallback).reset_index() if not primary.empty else pbp_totals
+                            except Exception as exc:
+                                pbp_totals_meta = {"status": "ERROR", "requested_teams": len(expected_teams),
+                                                   "received_teams": 0, "errors": [f"{type(exc).__name__}: {exc}"]}
                         team_context_meta["pbpstats"] = pbp_meta
+                        team_context_meta["pbpstats_opponent_totals"] = pbp_totals_meta
+                        team_context_meta["market_defense_coverage"] = {
+                            col: int(opponent_stats[col].notna().sum())
+                            if not opponent_stats.empty and col in opponent_stats.columns else 0
+                            for col in market_defense_columns
+                        }
                         final_pace_covered = set(
                             team_stats.loc[pd.to_numeric(team_stats.get("PACE", pd.Series(dtype=float)), errors="coerce").notna(),
                                            "TEAM_ABBREVIATION"].astype(str)
