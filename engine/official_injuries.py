@@ -32,7 +32,7 @@ TEAM_NAMES = {
     "Charlotte Hornets": "CHA", "Chicago Bulls": "CHI", "Cleveland Cavaliers": "CLE",
     "Dallas Mavericks": "DAL", "Denver Nuggets": "DEN", "Detroit Pistons": "DET",
     "Golden State Warriors": "GSW", "Houston Rockets": "HOU", "Indiana Pacers": "IND",
-    "Los Angeles Clippers": "LAC", "Los Angeles Lakers": "LAL", "Memphis Grizzlies": "MEM",
+    "Los Angeles Clippers": "LAC", "LA Clippers": "LAC", "Los Angeles Lakers": "LAL", "Memphis Grizzlies": "MEM",
     "Miami Heat": "MIA", "Milwaukee Bucks": "MIL", "Minnesota Timberwolves": "MIN",
     "New Orleans Pelicans": "NOP", "New York Knicks": "NYK", "Oklahoma City Thunder": "OKC",
     "Orlando Magic": "ORL", "Philadelphia 76ers": "PHI", "Phoenix Suns": "PHX",
@@ -109,6 +109,7 @@ def parse_official_injury_pdf(pdf_bytes, fetched_at=None):
 
     fetched_at = fetched_at or datetime.now(ET).isoformat(timespec="seconds")
     rows = []
+    current_team = ""
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         for page in pdf.pages:
             for table in (page.extract_tables() or []):
@@ -123,7 +124,6 @@ def parse_official_injury_pdf(pdf_bytes, fetched_at=None):
                 reason_i = col("reason", "injuryillness")
                 if player_i is None or status_i is None:
                     continue
-                current_team = ""
                 for cells in table[1:]:
                     cells = list(cells or [])
                     def cell(i):
