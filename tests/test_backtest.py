@@ -171,3 +171,43 @@ def test_walk_forward_removes_duplicate_player_event_rows():
     assert metrics["Duplicate input rows removed"].eq(1).all()
     early = forecasts[forecasts["GAME_DATE"] < pd.Timestamp("2026-11-13T00:00:00Z")]
     assert early["Actual"].max() < 100
+
+
+
+def test_walk_forward_reports_season_and_recent10_baselines_per_market():
+    forecasts, metrics = walk_forward_backtest(sample_logs(24), min_history=5)
+    assert {"Season baseline projection", "Recent10 baseline projection",
+            "Season baseline error", "Recent10 baseline error"}.issubset(forecasts.columns)
+    assert {"Season baseline MAE", "MAE improvement vs season %",
+            "Model beats season baseline %", "Recent10 baseline MAE",
+            "MAE improvement vs recent10 %"}.issubset(metrics.columns)
+    pts = forecasts[forecasts["Market"] == "PTS"]
+    assert pts["Season baseline projection"].notna().all()
+    assert pts["Recent10 baseline projection"].notna().all()
+    assert metrics.loc[metrics["Market"] == "PTS", "Season baseline N"].iloc[0] == len(pts)
+
+
+def test_composite_benchmarks_are_sums_of_paired_component_baselines():
+    forecasts, _ = walk_forward_backtest(sample_logs(20), min_history=5)
+    by_date = forecasts.pivot(index="GAME_DATE", columns="Market",
+                              values="Season baseline projection")
+    pra = forecasts[forecasts["Market"] == "PRA"].set_index("GAME_DATE")
+    common = pra.index.intersection(by_date.dropna(subset=["PTS", "REB", "AST"]).index)
+    assert len(common) > 0
+    expected = by_date.loc[common, ["PTS", "REB", "AST"]].sum(axis=1)
+    pd.testing.assert_series_equal(
+        pra.loc[common, "Season baseline projection"].sort_index(),
+        expected.sort_index(), check_names=False
+    )
+
+
+def test_benchmark_metrics_do_not_use_future_game_outcomes():
+    original = sample_logs(24)
+    altered = original.copy()
+    altered.loc[altered["EVENT_ID"] == "g23", ["PTS", "REB", "AST"]] = [1000, 1000, 1000]
+    base, _ = walk_forward_backtest(original, min_history=5)
+    changed, _ = walk_forward_backtest(altered, min_history=5)
+    target_date = pd.Timestamp("2026-11-23T00:00:00Z")
+    base_early = base[base["GAME_DATE"] < target_date].reset_index(drop=True)
+    changed_early = changed[changed["GAME_DATE"] < target_date].reset_index(drop=True)
+    pd.testing.assert_frame_equal(base_early, changed_early)
