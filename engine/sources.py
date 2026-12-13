@@ -219,7 +219,8 @@ def fetch_nba_player_tracking_stats(season, budget_seconds=9):
     identity = ["PLAYER_ID", "PLAYER_NAME", "TEAM_ABBREVIATION"]
     if not passing.empty and not rebounding.empty:
         left = passing.rename(columns={"GP": "TRACKING_GP_PASSING", "MIN": "TRACKING_MIN_PASSING"})
-        right = rebounding.drop(columns=["PLAYER_NAME", "TEAM_ABBREVIATION", "GP", "MIN"], errors="ignore")
+        right = rebounding.rename(columns={"GP": "TRACKING_GP_REBOUNDING", "MIN": "TRACKING_MIN_REBOUNDING"})
+        right = right.drop(columns=["PLAYER_NAME", "TEAM_ABBREVIATION"], errors="ignore")
         result = left.merge(right, on="PLAYER_ID", how="outer", validate="one_to_one")
         for col in ("PLAYER_NAME", "TEAM_ABBREVIATION"):
             if col + "_x" in result:
