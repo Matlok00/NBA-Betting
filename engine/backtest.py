@@ -182,3 +182,75 @@ def walk_forward_backtest(game_logs, min_history=5, window=10,
             "Calibration coverage": float(group["Calibration sample"].ge(min_calibration_n).mean()),
         })
     return forecast_frame, pd.DataFrame(metric_rows).sort_values("Market").reset_index(drop=True)
+
+
+def apply_empirical_volatility(projections, game_logs, as_of_date=None,
+                               min_games=8, window=20):
+    """Replace market-CV SD proxies with per-player game-log SD where supported.
+
+    Composite SD is computed from paired per-game totals, preserving covariance.
+    Only games strictly before as_of_date are eligible. This is empirical
+    dispersion, not out-of-sample calibration.
+    """
+    if projections is None or projections.empty:
+        return pd.DataFrame() if projections is None else projections.copy(), {
+            "updated": 0, "players": 0, "status": "NO PROJECTIONS"
+        }
+    result = projections.copy()
+    result["Volatility sample games"] = 0
+    result["Volatility source"] = "MARKET CV PROXY / NO GAME-LOG SD"
+    if game_logs is None or game_logs.empty or "PLAYER_ID" not in game_logs.columns:
+        return result, {"updated": 0, "players": 0, "status": "NO GAME LOGS"}
+    logs = game_logs.copy()
+    logs["PLAYER_ID"] = logs["PLAYER_ID"].astype(str)
+    if "GAME_DATE" in logs.columns:
+        logs["GAME_DATE"] = pd.to_datetime(logs["GAME_DATE"], utc=True, errors="coerce")
+        if as_of_date is not None:
+            cutoff = pd.Timestamp(as_of_date)
+            if cutoff.tzinfo is None:
+                cutoff = cutoff.tz_localize("UTC")
+            else:
+                cutoff = cutoff.tz_convert("UTC")
+            logs = logs[logs["GAME_DATE"] < cutoff]
+        logs = logs.sort_values("GAME_DATE")
+    grouped = {pid: group.tail(int(window)) for pid, group in logs.groupby("PLAYER_ID")}
+    updated = 0
+    updated_players = set()
+    for index, row in result.iterrows():
+        pid = str(row.get("Player ID", ""))
+        player_logs = grouped.get(pid)
+        if player_logs is None or player_logs.empty:
+            continue
+        market = str(row.get("Market", ""))
+        if market in BASE_MARKETS:
+            values = _finite_series(player_logs, BASE_MARKETS[market])
+        elif market in COMPOSITES:
+            components = COMPOSITES[market]
+            if not all(c in player_logs.columns for c in components):
+                continue
+            component_frame = player_logs[list(components)].apply(pd.to_numeric, errors="coerce")
+            values = component_frame.sum(axis=1, min_count=len(components)).dropna()
+        else:
+            continue
+        values = values[np.isfinite(values)]
+        n = len(values)
+        if n < int(min_games):
+            result.at[index, "Volatility sample games"] = n
+            continue
+        sd = float(values.std(ddof=1))
+        if not math.isfinite(sd):
+            continue
+        result.at[index, "Estimated SD"] = round(max(0.5, sd), 2)
+        result.at[index, "Volatility status"] = (
+            f"HISTORICAL GAME-LOG SD — NOT OOS CALIBRATED (n={n})"
+        )
+        result.at[index, "Volatility sample games"] = n
+        result.at[index, "Volatility source"] = "ESPN PAIRED PER-GAME LOGS"
+        updated += 1
+        updated_players.add(pid)
+    return result, {
+        "updated": int(updated), "players": int(len(updated_players)),
+        "status": "PARTIAL" if updated else "INSUFFICIENT HISTORY",
+        "min_games": int(min_games), "window": int(window),
+        "as_of_date": str(as_of_date) if as_of_date is not None else "UNRESTRICTED",
+    }
