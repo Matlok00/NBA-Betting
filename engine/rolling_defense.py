@@ -11,7 +11,7 @@ import pandas as pd
 from .defensive_profiles import MARKET_MAP, STAT_COLUMNS, classify_archetype
 from .teams import canonical_team_abbr
 
-ROLLING_DEFENSE_VERSION = 1
+ROLLING_DEFENSE_VERSION = 2
 DEFAULT_WINDOW_GAMES = 10
 MIN_WINDOW_GAMES = 5
 MIN_PLAYERS = 3
