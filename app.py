@@ -903,6 +903,12 @@ else:
     st.info("Kliknij „Skanuj całą kolejkę”, aby pobrać mecze na wybrany dzień.")
 
 if not st.session_state.get("projections", pd.DataFrame()).empty:
+    st.download_button(
+        "POBIERZ PEŁNE PROJEKCJE CSV",
+        data=st.session_state["projections"].to_csv(index=False).encode("utf-8-sig"),
+        file_name=f"nba_edge_projections_{game_date.isoformat()}.csv",
+        mime="text/csv", use_container_width=True, key="download_projections_csv"
+    )
     edge_pool = st.session_state["projections"].copy()
     if "Eligible" in edge_pool.columns:
         edge_pool = edge_pool[edge_pool["Eligible"] == True]
@@ -968,6 +974,12 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                                   "Edge (pp)", "EV / 1u", "Push probability",
                                   "Probability status"]].round(3),
                     use_container_width=True, hide_index=True
+                )
+                st.download_button(
+                    "POBIERZ PORÓWNANIE LINII CSV",
+                    data=bulk_results.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"nba_edge_line_comparison_{game_date.isoformat()}.csv",
+                    mime="text/csv", use_container_width=True, key="download_bulk_edges_csv"
                 )
                 st.warning("Wyniki są eksperymentalne, dopóki zmienność nie zostanie skalibrowana na rzeczywistych danych OOS. Nie traktuj dodatniego EV jako potwierdzonej przewagi.")
         st.divider()
@@ -1088,6 +1100,12 @@ else:
             st.dataframe(
                 st.session_state["backtest_forecasts"].sort_values("GAME_DATE", ascending=False).head(300),
                 use_container_width=True, hide_index=True
+            )
+            st.download_button(
+                "POBIERZ PEŁNY BACKTEST CSV",
+                data=st.session_state["backtest_forecasts"].to_csv(index=False).encode("utf-8-sig"),
+                file_name=f"nba_edge_walk_forward_{game_date.isoformat()}.csv",
+                mime="text/csv", use_container_width=True, key="download_backtest_csv"
             )
     elif backtest_meta:
         st.warning("Brak wystarczających danych do backtestu. Sprawdź dostępność ESPN i liczbę pobranych meczów.")
