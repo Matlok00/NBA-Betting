@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.55
+# NBA EDGE ENGINE — Build 3.56
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -586,3 +586,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - A complete-looking table with missing metric cells now triggers the ESPN fallback; missing values are not mistaken for coverage.
 - The same canonical metric-coverage helper is used for initial, intermediate and final coverage diagnostics.
 - Added tests for full-row tables with null metric cells.
+
+
+## Build 3.56 — defensive role evidence in shortlist
+- The 10-candidate shortlist now carries opponent defensive evidence by player position, season archetype and recent archetype window when the relevant sample gates pass.
+- Each factor is shown with its sample size and explicitly marked as supporting-only evidence.
+- These role-based factors are not added to the ranking score or primary projection until incremental value is demonstrated with chronological out-of-sample validation.
+- Added regression coverage proving evidence is visible without changing candidate ranking.
