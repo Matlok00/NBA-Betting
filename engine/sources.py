@@ -6,6 +6,8 @@ import pandas as pd
 import streamlit as st
 from datetime import date
 
+from .teams import canonical_team_abbr
+
 # NBA EDGE ENGINE source adapter — projection MVP sync marker
 NBA_STATS_ADAPTER_VERSION = "tracking-defender-matchups-synergy-v5"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/1.1)"}
