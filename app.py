@@ -265,6 +265,8 @@ if "generation_attempted" not in st.session_state: st.session_state.generation_a
 
 if st.button("⚡ SKANUJ CAŁĄ KOLEJKĘ",use_container_width=True):
     reset_diagnostics()
+    st.session_state.projections = pd.DataFrame()
+    st.session_state.generation_attempted = False
     try:
         st.session_state.games=ensure_slate_team_ids(fetch_espn_slate(game_date.strftime("%Y%m%d")))
         st.session_state.projections=pd.DataFrame()
