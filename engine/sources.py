@@ -144,6 +144,101 @@ def fetch_nba_team_opponent_stats(season):
 
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_nba_player_tracking_stats(season, budget_seconds=9):
+    """Fetch season per-game optical tracking opportunities for passing and rebounding.
+
+    NBA tracking is a separate provider from ESPN. Each measure is fetched
+    independently so a partial response remains usable and explicitly labelled.
+    """
+    from concurrent.futures import ThreadPoolExecutor, wait
+    from nba_api.stats.endpoints import leaguedashptstats
+
+    measures = {
+        "PASSING": {
+            "POTENTIAL_AST", "PASSES_MADE", "PASSES_RECEIVED", "AST_ADJ",
+            "SECONDARY_AST", "AST_TO_PASS_PCT", "AST_TO_PASS_PCT_ADJ",
+        },
+        "REBOUNDING": {
+            "REB_CHANCES", "OREB_CHANCES", "DREB_CHANCES",
+            "REB_CHANCE_PCT", "OREB_CHANCE_PCT", "DREB_CHANCE_PCT",
+            "REB_CHANCE_PCT_ADJ", "REB_CONTEST", "REB_UNCONTEST",
+        },
+    }
+
+    def fetch_measure(name):
+        frame = _nba_stats_frames(
+            leaguedashptstats.LeagueDashPtStats,
+            timeout_seconds=8,
+            season=season,
+            season_type_all_star="Regular Season",
+            per_mode_simple="PerGame",
+            player_or_team="Player",
+            pt_measure_type=name.title(),
+        )[0]
+        if frame is None or frame.empty:
+            return pd.DataFrame()
+        required_identity = ["PLAYER_ID", "PLAYER_NAME", "TEAM_ABBREVIATION"]
+        if not set(required_identity).issubset(frame.columns):
+            raise ValueError(f"{name}: brak kolumn identyfikacyjnych gracza")
+        keep = required_identity + ["GP", "MIN"] + sorted(
+            col for col in measures[name] if col in frame.columns
+        )
+        result = frame[[col for col in keep if col in frame.columns]].copy()
+        result["PLAYER_ID"] = result["PLAYER_ID"].astype(str)
+        if result["PLAYER_ID"].duplicated().any():
+            duplicate_ids = result.loc[result["PLAYER_ID"].duplicated(False), "PLAYER_ID"].unique()
+            raise ValueError(f"{name}: zduplikowane PLAYER_ID: {', '.join(duplicate_ids[:5])}")
+        for col in result.columns:
+            if col not in required_identity:
+                result[col] = pd.to_numeric(result[col], errors="coerce")
+        return result
+
+    pool = ThreadPoolExecutor(max_workers=2)
+    futures = {pool.submit(fetch_measure, measure): measure for measure in measures}
+    done, pending = wait(futures, timeout=max(1, int(budget_seconds)))
+    frames, errors = {}, {}
+    for future in done:
+        measure = futures[future]
+        try:
+            frames[measure] = future.result()
+        except Exception as exc:
+            errors[measure] = f"{type(exc).__name__}: {exc}"
+    for future in pending:
+        future.cancel()
+        errors[futures[future]] = "TIMEOUT"
+    pool.shutdown(wait=False, cancel_futures=True)
+
+    passing = frames.get("PASSING", pd.DataFrame())
+    rebounding = frames.get("REBOUNDING", pd.DataFrame())
+    if passing.empty and rebounding.empty:
+        raise RuntimeError("NBA Tracking niedostępny: " + " | ".join(
+            f"{key}: {value}" for key, value in errors.items()
+        ))
+
+    identity = ["PLAYER_ID", "PLAYER_NAME", "TEAM_ABBREVIATION"]
+    if not passing.empty and not rebounding.empty:
+        left = passing.rename(columns={"GP": "TRACKING_GP_PASSING", "MIN": "TRACKING_MIN_PASSING"})
+        right = rebounding.drop(columns=["PLAYER_NAME", "TEAM_ABBREVIATION", "GP", "MIN"], errors="ignore")
+        result = left.merge(right, on="PLAYER_ID", how="outer", validate="one_to_one")
+        for col in ("PLAYER_NAME", "TEAM_ABBREVIATION"):
+            if col + "_x" in result:
+                result[col] = result[col + "_x"].combine_first(result.get(col + "_y"))
+                result = result.drop(columns=[col + "_x", col + "_y"])
+        if "TRACKING_GP_PASSING" not in result and "GP" in result:
+            result = result.rename(columns={"GP": "TRACKING_GP_PASSING"})
+    else:
+        result = passing.copy() if not passing.empty else rebounding.copy()
+        result = result.rename(columns={"GP": "TRACKING_GP", "MIN": "TRACKING_MIN"})
+    result["TRACKING_PASSING_AVAILABLE"] = not passing.empty
+    result["TRACKING_REBOUNDING_AVAILABLE"] = not rebounding.empty
+    result.attrs["source_errors"] = errors
+    result.attrs["status"] = (
+        "OK" if not errors and not passing.empty and not rebounding.empty else "PARTIAL"
+    )
+    return result
+
+
 def _parse_espn_gamelog_payload(payload, player_id, player_name, team_abbr, last_n_games):
     """Parse ESPN Web API v3 NBA athlete gamelog into a per-game stat average row."""
     labels = payload.get("labels") or payload.get("names") or []
