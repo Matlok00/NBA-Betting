@@ -402,27 +402,39 @@ if games:
                         st.session_state.injury_meta = injury_meta
 
                         rotation_adjustments, rotation_meta = {}, {
-                            "status": "NO DATA", "history_rows": 0, "team_games": 0,
-                            "teams_with_history": 0, "adjusted_players": 0, "out_players": 0,
-                            "method": "ESPN rotation logs unavailable",
+                            "status": "NO CURRENT OUT TEAMMATES", "history_rows": 0,
+                            "team_games": 0, "teams_with_history": 0,
+                            "adjusted_players": 0, "out_players": 0,
+                            "method": "Rotation history is fetched only when a current OUT teammate is confirmed.",
                         }
-                        if fetch_espn_rotation_game_logs is not None and not players.empty:
-                            rotation_records = tuple(
-                                (str(row["PLAYER_ID"]), str(row["PLAYER_NAME"]),
-                                 str(row["TEAM_ABBREVIATION"]))
-                                for _, row in players.drop_duplicates("PLAYER_ID").iterrows()
-                                if str(row.get("PLAYER_ID", "")).strip()
-                            )
-                            with st.spinner(f"Analizuję historyczne rotacje ESPN ({len(rotation_records)} zawodników)..."):
-                                rotation_logs, rotation_fetch_meta = fetch_espn_rotation_game_logs(
-                                    rotation_records, season_year, max_workers=24, budget_seconds=35
+                        if injury_meta.get("status") == "OK" and not injuries.empty and not players.empty:
+                            roster_teams = set(players["TEAM_ABBREVIATION"].astype(str).str.upper())
+                            out_teams = set(injuries.loc[
+                                injuries["STATUS"].astype(str).str.upper() == "OUT",
+                                "TEAM_ABBREVIATION"
+                            ].dropna().astype(str).str.upper()) & roster_teams
+                            if out_teams and fetch_espn_rotation_game_logs is not None:
+                                rotation_players = players[
+                                    players["TEAM_ABBREVIATION"].astype(str).str.upper().isin(out_teams)
+                                ].drop_duplicates("PLAYER_ID")
+                                rotation_records = tuple(
+                                    (str(row["PLAYER_ID"]), str(row["PLAYER_NAME"]),
+                                     str(row["TEAM_ABBREVIATION"]))
+                                    for _, row in rotation_players.iterrows()
+                                    if str(row.get("PLAYER_ID", "")).strip()
                                 )
-                            rotation_adjustments, rotation_meta = estimate_rotation_adjustments(
-                                rotation_logs, players, injuries, as_of_date=game_date,
-                                feed_ok=injury_meta.get("status") == "OK"
-                            )
-                            rotation_meta = dict(rotation_meta)
-                            rotation_meta["fetch"] = rotation_fetch_meta
+                                with st.spinner(f"Analizuję historyczne rotacje ESPN ({len(rotation_records)} zawodników z drużyn z absencjami)..."):
+                                    rotation_logs, rotation_fetch_meta = fetch_espn_rotation_game_logs(
+                                        rotation_records, season_year, max_workers=24, budget_seconds=22
+                                    )
+                                rotation_adjustments, rotation_meta = estimate_rotation_adjustments(
+                                    rotation_logs, players, injuries, as_of_date=game_date,
+                                    feed_ok=True
+                                )
+                                rotation_meta = dict(rotation_meta)
+                                rotation_meta["fetch"] = rotation_fetch_meta
+                            elif out_teams:
+                                rotation_meta["status"] = "ROTATION SOURCE UNAVAILABLE"
                         st.session_state.rotation_meta = rotation_meta
 
                         result=build_player_projections(
