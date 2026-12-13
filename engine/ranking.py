@@ -120,6 +120,10 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
         rows.append({
             "Player": str(row["Player"]), "Team": str(row["Team"]),
             "Opponent": str(row["Opponent"]), "Market": str(row["Market"]),
+            "Eligible": bool(row.get("Eligible", False)),
+            "Availability status": str(row.get("Availability", "NO DATA")),
+            "Minutes confidence": minute_text or "NO DATA",
+            "Projection quality": quality_text or "NO DATA",
             "Direction signal": direction,
             "Projection": _number(row.get("Projection")),
             "Model reference line": _number(row.get("Fair line")),
