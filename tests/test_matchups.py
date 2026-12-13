@@ -3,6 +3,7 @@ import pytest
 
 from engine.matchups import (
     apply_matchup_enrichment,
+    match_playtype_players_to_espn,
     summarize_player_defenders,
     summarize_playtype_matchups,
 )
@@ -143,3 +144,31 @@ def test_playtype_adjustment_is_skipped_when_coverage_is_insufficient():
     pts = enriched[enriched["Market"] == "PTS"].iloc[0]
     assert pts["Projection"] == 20.0
     assert meta["pts_adjusted"] == 0
+
+
+
+def test_multi_row_synergy_player_data_is_matched_once_then_rekeyed():
+    offense = pd.DataFrame([
+        {"PLAYER_ID": 1630559, "PLAYER_NAME": "Player One",
+         "TEAM_ABBREVIATION": "BOS", "PLAY_TYPE": play, "POSS": 25,
+         "POSS_PCT": 0.25}
+        for play in ("PRBallHandler", "PRRollman", "Transition")
+    ])
+    matched, report = match_playtype_players_to_espn(roster(), offense)
+    assert len(matched) == 3
+    assert set(matched["PLAYER_ID"]) == {"p1"}
+    assert report["matched"] == 1
+    assert set(matched["PLAY_TYPE"]) == {"PRBallHandler", "PRRollman", "Transition"}
+
+
+def test_multi_row_synergy_identity_does_not_guess_ambiguous_roster_player():
+    duplicate_roster = pd.concat([roster(), roster().iloc[[0]]], ignore_index=True)
+    offense = pd.DataFrame([
+        {"PLAYER_ID": 1630559, "PLAYER_NAME": "Player One",
+         "TEAM_ABBREVIATION": "BOS", "PLAY_TYPE": play, "POSS": 25,
+         "POSS_PCT": 0.25}
+        for play in ("PRBallHandler", "PRRollman", "Transition")
+    ])
+    matched, report = match_playtype_players_to_espn(duplicate_roster, offense)
+    assert matched.empty
+    assert report["matched"] == 0
