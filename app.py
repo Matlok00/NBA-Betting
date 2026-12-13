@@ -13,8 +13,15 @@ if (not hasattr(source_module, "fetch_espn_player_recent_form")
     importlib.reload(source_module)
 from engine.budget import run_within_budget
 from engine.data_quality import validate_player_roster
-from engine.injuries import apply_availability, fetch_espn_injuries, reconcile_injury_sources
+import engine.injuries as injury_module
 import engine.official_injuries as official_injury_module
+if getattr(injury_module, "INJURY_RECONCILIATION_VERSION", 0) < 2:
+    importlib.reload(injury_module)
+if getattr(official_injury_module, "OFFICIAL_INJURY_ADAPTER_VERSION", 0) < 1:
+    importlib.reload(official_injury_module)
+apply_availability = injury_module.apply_availability
+fetch_espn_injuries = injury_module.fetch_espn_injuries
+reconcile_injury_sources = injury_module.reconcile_injury_sources
 from engine.players import match_recent_to_espn
 from engine.rotation import estimate_rotation_adjustments
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
