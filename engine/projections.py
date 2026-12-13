@@ -6,7 +6,9 @@ betting probabilities. Missing opportunity/tracking inputs are never fabricated.
 import math
 import pandas as pd
 
-PROJECTION_API_VERSION = 7
+from .minutes import project_minutes
+
+PROJECTION_API_VERSION = 8
 
 MARKETS = ["PTS", "REB", "AST", "3PM"]
 MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M"}
@@ -158,11 +160,14 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
         season_min = num(player, "MIN")
         min10, min5 = num(row10, "MIN"), num(row5, "MIN")
         gp10, gp5 = num(row10, "GP"), num(row5, "GP")
-        minutes = _weighted([season_min, min10, min5], [0.50, 0.30, 0.20])
+        minute_model = project_minutes(
+            season_min, min10, min5, num(player, "GP"), gp10, gp5
+        )
+        minutes = minute_model["projected_minutes"]
         if minutes is None or not (MIN_MINUTES <= minutes <= MAX_MINUTES):
             continue
-        minute_recent = _weighted([min10, min5], [0.70, 0.30])
-        minute_trend = ((minute_recent / season_min) - 1.0) if minute_recent and season_min else None
+        minute_trend = (minute_model["trend_pct"] / 100.0
+                        if minute_model["trend_pct"] is not None else None)
 
         team_row = team_l.get(team, {})
         opponent_team_row = team_l.get(opponent, {})
@@ -177,11 +182,19 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
         output_context = {
             "Player ID": pid, "Player": player.get("PLAYER_NAME", "Unknown"),
             "Team": team, "Opponent": opponent or "NOT MAPPED",
-            "Projected minutes": round(minutes, 1),
-            "Season minutes": round(season_min, 1) if season_min is not None else None,
-            "Recent 10 minutes": round(min10, 1) if min10 is not None else None,
-            "Recent 5 minutes": round(min5, 1) if min5 is not None else None,
-            "Minutes trend %": round(minute_trend * 100, 1) if minute_trend is not None else None,
+            "Projected minutes": minute_model["projected_minutes"],
+            "Season minutes": minute_model["season_minutes"],
+            "Recent 10 minutes": minute_model["recent10_minutes"],
+            "Recent 5 minutes": minute_model["recent5_minutes"],
+            "Minutes trend %": minute_model["trend_pct"],
+            "Minutes recent weight %": minute_model["recent_weight_pct"],
+            "Minutes sample games": minute_model["sample_games"],
+            "Minutes season games": minute_model["season_games"],
+            "Minutes confidence": minute_model["confidence"],
+            "Minutes role signal": minute_model["role_signal"],
+            "L5-L10 minutes gap": minute_model["l5_l10_gap"],
+            "Injury minutes adjustment": minute_model["injury_adjustment_minutes"],
+            "Minutes method": minute_model["method"],
             "Pace factor": round(pace_factor, 3),
             "Pace status": "APPLIED" if pace_factor != 1.0 else ("NO DATA" if not (team_pace and opponent_pace and league_pace) else "NEUTRAL"),
         }
@@ -298,8 +311,8 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Volatility status": "PROXY — NOT BACKTESTED",
                 "Data status": " · ".join(data_status),
                 "Projection quality": projection_quality,
-                "Model note": ("Minutes × per-minute production, season-shrunk L10/L5 form, pace and pace-normalised opponent allowance. "
-                               "No tracking opportunities, direct defender matchup or injury-driven role redistribution yet."),
+                "Model note": ("Minutes × per-minute production, sample-aware minutes baseline and season-shrunk L10/L5 form, pace and pace-normalised opponent allowance. "
+                               "Injury absences are contextual only; no unsupported minute redistribution is applied."),
             }
             output.append(row)
 
