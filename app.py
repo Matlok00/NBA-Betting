@@ -48,7 +48,7 @@ if getattr(defensive_opportunity_module, "DEFENSIVE_OPPORTUNITY_VERSION", 0) < 1
 attach_defensive_opportunity_shadow = defensive_opportunity_module.attach_defensive_opportunity_shadow
 from engine.defensive_profiles import (
     build_archetype_defense_profile, build_player_archetype_map,
-    attach_archetype_defense_context
+    attach_archetype_defense_context, MARKET_MAP
 )
 import engine.rolling_defense as rolling_defense_module
 if getattr(rolling_defense_module, "ROLLING_DEFENSE_VERSION", 0) < 1:
