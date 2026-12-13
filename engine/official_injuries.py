@@ -110,6 +110,7 @@ def parse_official_injury_pdf(pdf_bytes, fetched_at=None):
     fetched_at = fetched_at or datetime.now(ET).isoformat(timespec="seconds")
     rows = []
     current_team = ""
+    table_detected = False
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         for page in pdf.pages:
             for table in (page.extract_tables() or []):
@@ -124,6 +125,7 @@ def parse_official_injury_pdf(pdf_bytes, fetched_at=None):
                 reason_i = col("reason", "injuryillness")
                 if player_i is None or status_i is None:
                     continue
+                table_detected = True
                 for cells in table[1:]:
                     cells = list(cells or [])
                     def cell(i):
@@ -153,6 +155,7 @@ def parse_official_injury_pdf(pdf_bytes, fetched_at=None):
         frame = frame.drop_duplicates(
             ["PLAYER_NAME", "TEAM_ABBREVIATION"], keep="last"
         ).reset_index(drop=True)
+    frame.attrs["table_detected"] = table_detected
     return frame
 
 
@@ -166,11 +169,11 @@ def fetch_official_injury_report():
         if not response.content.startswith(b"%PDF"):
             raise ValueError("Odpowiedź CDN nie jest plikiem PDF")
         frame = parse_official_injury_pdf(response.content, fetched_at=fetched_at)
-        if frame.empty:
+        if frame.empty and not frame.attrs.get("table_detected", False):
             return frame, {
                 "status": "UNAVAILABLE", "fetched_at": fetched_at, "rows": 0,
                 "url": url, "discovery": method,
-                "error": "PDF pobrany, ale parser nie odczytał żadnych strukturalnych wpisów kontuzji.",
+                "error": "PDF pobrany, ale parser nie rozpoznał struktury tabeli raportu.",
             }
         return frame, {
             "status": "OK", "fetched_at": fetched_at, "rows": len(frame),
