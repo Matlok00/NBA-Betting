@@ -79,7 +79,7 @@ def test_rotation_estimator_does_not_adjust_from_single_nonappearance():
 
 def test_espn_rotation_parser_extracts_game_id_date_and_minutes():
     payload = {
-        "labels": ["MIN", "REB", "AST", "PTS"],
+        "labels": ["MIN", "FG", "3PT", "FT", "REB", "AST", "STL", "BLK", "PTS"],
         "events": {
             "401999001": {
                 "id": "401999001", "gameDate": "2026-12-01T00:00Z",
@@ -90,7 +90,7 @@ def test_espn_rotation_parser_extracts_game_id_date_and_minutes():
             "displayName": "2026-27 Regular Season",
             "categories": [{
                 "events": [{
-                    "eventId": "401999001", "stats": ["34:30", "8", "6", "22"]
+                    "eventId": "401999001", "stats": ["34:30", "8-16", "3-7", "3-4", "8", "6", "2", "1", "22"]
                 }]
             }]
         }]
@@ -101,3 +101,9 @@ def test_espn_rotation_parser_extracts_game_id_date_and_minutes():
     assert rows[0]["MIN"] == 34.5
     assert rows[0]["GAME_DATE"] == "2026-12-01T00:00Z"
     assert rows[0]["OPPONENT"] == "BOS"
+    assert rows[0]["FGA"] == 16
+    assert rows[0]["FG3M"] == 3
+    assert rows[0]["FG3A"] == 7
+    assert rows[0]["FTA"] == 4
+    assert rows[0]["STL"] == 2
+    assert rows[0]["BLK"] == 1
