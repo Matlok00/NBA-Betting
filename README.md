@@ -333,3 +333,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Opportunity counts are projected per minute, then adjusted by the same pace and market-matchup factors as the player projection. The report exposes both context-adjusted chances and the resulting opportunity-based AST/REB estimate.
 - Tracking contribution is shrunk and capped at 35% to limit sensitivity to a single provider feed. Missing or invalid tracking data leaves the base projection unchanged.
 - This remains conditional on the NBA optical tracking endpoint returning data. It does not synthesize potential assists or rebound chances when that feed is blocked.
+
+
+## Build 3.22 — Defensive Opportunity Shadow Engine
+- Adds a separate role/position defensive adjustment using opponent × position and opponent × player-archetype factors.
+- Each source is accepted only with at least 5 opponent team-games, 3 observed players and an explicit sufficient-sample status. Raw factors are bounded, shrunk toward neutral according to sample reliability, combined geometrically and capped at ±6%.
+- Outputs a parallel `Role-adjusted shadow projection`, adjustment %, evidence sources and reliability. The primary projection, fair line, model probability and shortlist are not changed; this remains a shadow model until incremental walk-forward validation.
+- Composite PRA/PR/PA shadow projections are sums of the corresponding component shadow projections.
+- Position defense profiles now apply strict exclusive `GAME_DATE < slate_date` filtering, matching the archetype profile's no-future-data rule. If the date column is absent, the as-of profile is rejected rather than silently using potentially future rows.
+- The model uses current ESPN roster positions applied to historical player logs and partial-roster samples; it is not full-team positional tracking or a causal defensive matchup measure.
