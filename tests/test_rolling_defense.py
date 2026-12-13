@@ -109,7 +109,7 @@ def test_recent_defense_requires_broad_league_baseline_coverage():
     atl = profile[(profile["Opponent"] == "ATL")
                   & (profile["Archetype"] == "RIM_PROTECTOR")].iloc[0]
     assert atl["Games in window"] == 6
-    assert atl["Players"] == 3
+    assert atl["Players"] == 18
     assert atl["Baseline opponents"] == 30
     assert atl["Status"] == "LIMITED LEAGUE BASELINE"
     assert meta["baseline_opponents_by_archetype"]["RIM_PROTECTOR"] == 30
