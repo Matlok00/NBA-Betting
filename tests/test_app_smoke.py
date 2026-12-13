@@ -120,7 +120,7 @@ def test_stale_projection_module_in_memory_is_reloaded(patched):
     at.run()
     assert not at.exception, [e.value for e in at.exception]
     assert not at.error
-    assert projections.PROJECTION_API_VERSION >= 3                  # app reloaded it
+    assert projections.PROJECTION_API_VERSION >= 8                  # app reloaded it
     assert "recent_stats_5" in projections.build_player_projections.__code__.co_varnames
 
 
