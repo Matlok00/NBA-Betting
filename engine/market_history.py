@@ -118,7 +118,7 @@ def _fit_platt_scaling(probabilities, outcomes, max_iter=100):
     return {"intercept": float(intercept), "slope": float(slope)}
 
 
-def _chronological_calibration_holdout(group, bins=10, min_train=200, min_test=100):
+def _chronological_calibration_holdout(group, bins=10, min_train=200, min_test=100, min_train_dates=20, min_test_dates=10):
     decisive = group.dropna(subset=["Observed OVER", "GAME_DATE"]).copy()
     dates = sorted(decisive["GAME_DATE"].astype(str).unique())
     if len(dates) < 2:
@@ -128,8 +128,13 @@ def _chronological_calibration_holdout(group, bins=10, min_train=200, min_test=1
     train = decisive[decisive["GAME_DATE"].astype(str).isin(train_dates)]
     test = decisive[decisive["GAME_DATE"].astype(str).isin(test_dates)]
     base = {"Calibration train N": int(len(train)), "Calibration holdout N": int(len(test)), "Calibration train last date": max(train_dates), "Calibration holdout first date": min(test_dates)}
-    if len(train) < min_train or len(test) < min_test:
-        return {**base, "Calibration holdout status": f"INSUFFICIENT CHRONOLOGICAL SAMPLE — TRAIN {len(train)}/{min_train}; HOLDOUT {len(test)}/{min_test}"}
+    base["Calibration train dates"] = int(len(train_dates))
+    base["Calibration holdout dates"] = int(len(test_dates))
+    if (len(train) < min_train or len(test) < min_test
+            or len(train_dates) < min_train_dates or len(test_dates) < min_test_dates):
+        return {**base, "Calibration holdout status":
+                f"INSUFFICIENT CHRONOLOGICAL SAMPLE — TRAIN {len(train)}/{min_train} ON {len(train_dates)}/{min_train_dates} DATES; "
+                f"HOLDOUT {len(test)}/{min_test} ON {len(test_dates)}/{min_test_dates} DATES"}
     fitted = _fit_platt_scaling(train["Predicted OVER probability"], train["Observed OVER"])
     if fitted is None:
         return {**base, "Calibration holdout status": "CALIBRATION FIT FAILED — BOTH OUTCOMES REQUIRED"}
