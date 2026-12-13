@@ -27,6 +27,7 @@ from engine.players import match_recent_to_espn
 from engine.rotation import estimate_rotation_adjustments
 from engine.model import calculate_edges
 from engine.backtest import walk_forward_backtest
+from engine.ranking import build_candidate_shortlist
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
                           canonicalize_team_column)
 
@@ -906,6 +907,67 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
     if edge_pool.empty:
         st.info("Brak zawodników z potwierdzoną dostępnością do kalkulatora.")
     else:
+        st.divider()
+        st.subheader("Ranking matchupów — shortlist 10 kandydatów")
+        shortlist = build_candidate_shortlist(st.session_state["projections"], limit=10)
+        if shortlist.empty:
+            st.info("Brak kandydatów spełniających filtr dostępności i jakości danych.")
+        else:
+            shortlist_columns = ["Player", "Team", "Opponent", "Market", "Direction signal",
+                                 "Projection", "Model reference line", "Minutes",
+                                 "Minutes confidence", "Matchup factor", "Pace factor",
+                                 "Context score", "Candidate status", "Why selected"]
+            st.dataframe(shortlist[shortlist_columns].round(3), use_container_width=True, hide_index=True)
+            st.caption("Ranking wyłapuje korzystne/niekorzystne sygnały matchupowe i jakość minut. Kierunek OVER/UNDER to wyłącznie sygnał matchupowy — bez linii bukmachera nie ma edge ani rekomendacji zakładu.")
+            bulk_editor = shortlist[["Player", "Team", "Opponent", "Market", "Projection",
+                                     "Estimated SD", "Volatility status", "Direction signal"]].copy()
+            bulk_editor["Side"] = bulk_editor["Direction signal"].map(
+                lambda value: "UNDER" if str(value).startswith("UNDER") else "OVER"
+            )
+            bulk_editor["Bookmaker line"] = None
+            bulk_editor["Odds"] = None
+            edited_candidates = st.data_editor(
+                bulk_editor,
+                key="bulk_candidate_lines",
+                use_container_width=True,
+                hide_index=True,
+                num_rows="fixed",
+                disabled=["Player", "Team", "Opponent", "Market", "Projection",
+                          "Estimated SD", "Volatility status", "Direction signal"],
+                column_config={
+                    "Side": st.column_config.SelectboxColumn("Strona", options=["OVER", "UNDER"]),
+                    "Bookmaker line": st.column_config.NumberColumn("Linia bukmachera", min_value=0.0, step=0.5, format="%.1f"),
+                    "Odds": st.column_config.NumberColumn("Kurs dziesiętny", min_value=1.01, step=0.01, format="%.2f"),
+                },
+            )
+            if st.button("PORÓWNAJ WSZYSTKIE WPROWADZONE LINIE", use_container_width=True):
+                valid_rows = edited_candidates.dropna(subset=["Bookmaker line", "Odds", "Estimated SD"])
+                if valid_rows.empty:
+                    st.warning("Wprowadź rzeczywistą linię i kurs dla co najmniej jednego kandydata.")
+                else:
+                    bulk_input = pd.DataFrame([{
+                        "Player": row["Player"], "Team": row["Team"], "Opponent": row["Opponent"],
+                        "Market": row["Market"], "Side": row["Side"],
+                        "Line": row["Bookmaker line"], "Odds": row["Odds"],
+                        "Projection": row["Projection"], "StdDev": row["Estimated SD"],
+                        "Volatility status": row["Volatility status"],
+                    } for _, row in valid_rows.iterrows()])
+                    try:
+                        bulk_results = calculate_edges(bulk_input)
+                        st.session_state["bulk_edge_results"] = bulk_results
+                    except Exception as exc:
+                        st.error("Błąd porównania linii: " + str(exc))
+            bulk_results = st.session_state.get("bulk_edge_results", pd.DataFrame())
+            if not bulk_results.empty:
+                st.markdown("**Porównanie wprowadzonych linii i kursów**")
+                st.dataframe(
+                    bulk_results[["Player", "Team", "Opponent", "Market", "Side", "Line",
+                                  "Odds", "Projection", "Model probability", "Fair odds",
+                                  "Edge (pp)", "EV / 1u", "Push probability",
+                                  "Probability status"]].round(3),
+                    use_container_width=True, hide_index=True
+                )
+                st.warning("Wyniki są eksperymentalne, dopóki zmienność nie zostanie skalibrowana na rzeczywistych danych OOS. Nie traktuj dodatniego EV jako potwierdzonej przewagi.")
         st.divider()
         st.subheader("Kalkulator linii i kursu — Player Props")
         st.caption("Wpisz rzeczywistą linię i kurs z bukmachera. Silnik nie pobiera ich automatycznie. Wynik jest wstępny, ponieważ zmienność nie przeszła jeszcze walidacji out-of-sample.")
