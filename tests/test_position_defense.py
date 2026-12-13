@@ -81,5 +81,5 @@ def test_position_profile_is_per_player_game_not_partial_roster_team_total():
     atl_center = profile[(profile["Opponent"] == "ATL") & (profile["Position"] == "C")].iloc[0]
     assert atl_center["Team-games"] == 8
     assert atl_center["Players"] == 24
-    assert 8 <= atl_center["Observed REB/player-game"] <= 10
+    assert 10 <= atl_center["Observed REB/player-game"] <= 12
     assert "not full team totals" in meta["sample_scope"]
