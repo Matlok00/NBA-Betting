@@ -26,6 +26,7 @@ reconcile_injury_sources = injury_module.reconcile_injury_sources
 from engine.players import match_recent_to_espn
 from engine.rotation import estimate_rotation_adjustments
 from engine.model import calculate_edges
+from engine.backtest import walk_forward_backtest
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
                           canonicalize_team_column)
 
@@ -282,6 +283,10 @@ if st.button("⚡ SKANUJ CAŁĄ KOLEJKĘ",use_container_width=True):
     reset_diagnostics()
     st.session_state.projections = pd.DataFrame()
     st.session_state.generation_attempted = False
+    st.session_state["current_roster"] = pd.DataFrame()
+    st.session_state["backtest_forecasts"] = pd.DataFrame()
+    st.session_state["backtest_metrics"] = pd.DataFrame()
+    st.session_state["backtest_meta"] = {}
     try:
         st.session_state.games=ensure_slate_team_ids(fetch_espn_slate(game_date.strftime("%Y%m%d")))
         st.session_state.projections=pd.DataFrame()
@@ -341,6 +346,10 @@ if games:
                         players, roster_quality = validate_player_roster(players, expected_teams)
                         if players.empty:
                             raise RuntimeError("Po walidacji rosterów nie pozostały żadne poprawne rekordy zawodników.")
+                        st.session_state["current_roster"] = players.copy()
+                        st.session_state["backtest_forecasts"] = pd.DataFrame()
+                        st.session_state["backtest_metrics"] = pd.DataFrame()
+                        st.session_state["backtest_meta"] = {}
                         team_counts = players.groupby("TEAM_ABBREVIATION")["PLAYER_ID"].nunique().sort_values(ascending=False).to_dict()
                         st.session_state.data_quality = {
                             **roster_quality,
@@ -945,6 +954,65 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                     st.warning("To nie jest zatwierdzony typ. Dopóki SD nie zostanie skalibrowane na rzeczywistych danych historycznych, prawdopodobieństwo i EV są eksperymentalne.")
                 except Exception as exc:
                     st.error("Nie udało się policzyć wartości: " + str(exc))
+
+st.divider()
+st.subheader("Walidacja historyczna — Walk-forward Backtest")
+st.caption("Test odtwarza prognozy chronologicznie. Każdy mecz jest prognozowany wyłącznie na podstawie wcześniejszych występów danego zawodnika. Kalibracja SD wykorzystuje tylko błędy prognoz z wcześniejszych dat.")
+roster_for_backtest = st.session_state.get("current_roster", pd.DataFrame())
+if roster_for_backtest is None or roster_for_backtest.empty:
+    st.info("Najpierw wygeneruj projekcje dla kolejki, aby przygotować roster do pobrania logów historycznych.")
+else:
+    if st.button("URUCHOM WALK-FORWARD BACKTEST", use_container_width=True):
+        records = tuple(
+            (str(row["PLAYER_ID"]), str(row["PLAYER_NAME"]), str(row["TEAM_ABBREVIATION"]))
+            for _, row in roster_for_backtest.drop_duplicates("PLAYER_ID").iterrows()
+            if str(row.get("PLAYER_ID", "")).strip()
+        )
+        with st.spinner(f"Pobieram historyczne logi ESPN dla {len(records)} zawodników i wykonuję backtest..."):
+            try:
+                logs, fetch_meta = fetch_espn_rotation_game_logs(
+                    records, season_for_date(game_date), max_workers=24, budget_seconds=45
+                )
+                forecasts, metrics = walk_forward_backtest(
+                    logs, min_history=5, window=10, min_calibration_n=20
+                )
+                st.session_state["backtest_forecasts"] = forecasts
+                st.session_state["backtest_metrics"] = metrics
+                st.session_state["backtest_meta"] = {
+                    **fetch_meta, "game_rows": int(len(logs)),
+                    "players_with_logs": int(logs["PLAYER_ID"].nunique()) if not logs.empty else 0,
+                    "forecast_rows": int(len(forecasts)),
+                    "markets": sorted(forecasts["Market"].unique().tolist()) if not forecasts.empty else [],
+                }
+            except Exception as exc:
+                st.session_state["backtest_forecasts"] = pd.DataFrame()
+                st.session_state["backtest_metrics"] = pd.DataFrame()
+                st.session_state["backtest_meta"] = {"status": "ERROR", "errors": [f"{type(exc).__name__}: {exc}"]}
+    backtest_meta = st.session_state.get("backtest_meta", {})
+    if backtest_meta:
+        b1, b2, b3, b4 = st.columns(4)
+        b1.metric("Zawodnicy z logami", backtest_meta.get("players_with_logs", 0))
+        b2.metric("Mecze zawodników", backtest_meta.get("game_rows", 0))
+        b3.metric("Prognozy OOS", backtest_meta.get("forecast_rows", 0))
+        b4.metric("Status źródła", backtest_meta.get("status", "NO DATA"))
+        if backtest_meta.get("timed_out"):
+            st.warning(f"Timeouty pobierania: {backtest_meta['timed_out']} / {backtest_meta.get('requested', 0)}.")
+        if backtest_meta.get("errors"):
+            with st.expander("Błędy pobierania logów"):
+                for error in backtest_meta["errors"][:20]:
+                    st.write("• " + str(error))
+    backtest_metrics_frame = st.session_state.get("backtest_metrics", pd.DataFrame())
+    if not backtest_metrics_frame.empty:
+        st.markdown("**Wyniki poza próbą treningową (OOS)**")
+        st.dataframe(backtest_metrics_frame.round(3), use_container_width=True, hide_index=True)
+        st.caption("80% / 90% coverage to empiryczny odsetek rzeczywistych wyników mieszczących się w przedziale modelu. To nie jest wskaźnik skuteczności kuponów.")
+        with st.expander("Szczegóły prognoz historycznych"):
+            st.dataframe(
+                st.session_state["backtest_forecasts"].sort_values("GAME_DATE", ascending=False).head(300),
+                use_container_width=True, hide_index=True
+            )
+    elif backtest_meta:
+        st.warning("Brak wystarczających danych do backtestu. Sprawdź dostępność ESPN i liczbę pobranych meczów.")
 
 st.caption("Dane ESPN są pobierane osobno dla drużyn i zawodników. Brak danych nie jest zastępowany szacunkami. Projekcje nie są jeszcze skalibrowanymi prawdopodobieństwami.")
 
