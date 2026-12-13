@@ -283,7 +283,7 @@ def fetch_nba_season_matchups(team_matchups, season, max_workers=12, budget_seco
         result["OFF_TEAM_ABBREVIATION"] = offense
         result["DEF_TEAM_ABBREVIATION"] = defense
         numeric = [
-            "GP", "MATCHUP_MIN", "PARTIAL_POSS", "PLAYER_PTS", "TEAM_PTS",
+            "GP", "PARTIAL_POSS", "PLAYER_PTS", "TEAM_PTS",
             "MATCHUP_AST", "MATCHUP_TOV", "MATCHUP_BLK", "MATCHUP_FGM",
             "MATCHUP_FGA", "MATCHUP_FG_PCT", "MATCHUP_FG3M", "MATCHUP_FG3A",
             "MATCHUP_FG3_PCT", "HELP_BLK", "HELP_FGM", "HELP_FGA",
