@@ -22,7 +22,7 @@ from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_ab
 # Streamlit keeps imported modules in memory across redeploys, so an older engine.projections
 # can survive an update and crash with a signature mismatch. Reload it if it is older than
 # this app expects (no Streamlit calls here: set_page_config must stay the first one).
-REQUIRED_PROJECTION_API = 10
+REQUIRED_PROJECTION_API = 11
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     importlib.reload(projections_module)
 build_player_projections = projections_module.build_player_projections
@@ -236,7 +236,7 @@ def stamp():
     return datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%Y-%m-%d %H:%M:%S %Z")
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.2 • Roster Integrity Gate • sample-aware projection quality")
+st.caption("Build 3.3 • Expanded Player Props • composite markets • diagnostic report")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -586,7 +586,13 @@ if not projections.empty:
         "PTS": "Punkty (PTS)",
         "REB": "Zbiórki (REB)",
         "AST": "Asysty (AST)",
-        "3PM": "Celne rzuty za 3 (3PM)"
+        "3PM": "Celne rzuty za 3 (3PM)",
+        "FGA": "Próby rzutów z gry (FGA)",
+        "STL": "Przechwyty (STL)",
+        "BLK": "Bloki (BLK)",
+        "PRA": "Punkty + zbiórki + asysty (PRA)",
+        "PR": "Punkty + zbiórki (PR)",
+        "PA": "Punkty + asysty (PA)"
     }
     st.info("Ranking pokazuje shortlistę według projekcji, nie gotowe typy. Status rekomendacji rozdziela filtr zdrowia od jakości modelu. Nawet status READY oznacza wyłącznie gotowość do sprawdzenia rzeczywistej linii i kursu — nie zatwierdzony zakład.")
 
@@ -601,7 +607,7 @@ if not projections.empty:
                        "Day-To-Day i nieznane statusy są traktowane jak QUESTIONABLE.")
             st.dataframe(excluded_players, use_container_width=True, hide_index=True)
 
-    for market in ["PTS", "REB", "AST", "3PM"]:
+    for market in ["PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK", "PRA", "PR", "PA"]:
         subset = shown[shown["Market"] == market].sort_values("Projection", ascending=False).head(8)
         if subset.empty:
             continue
@@ -709,8 +715,8 @@ else:
 
 st.caption("Dane ESPN są pobierane osobno dla drużyn i zawodników. Brak danych nie jest zastępowany szacunkami. Projekcje nie są jeszcze skalibrowanymi prawdopodobieństwami.")
 
-with st.expander("📋 Raport diagnostyczny NBA EDGE ENGINE", expanded=False):
-    st.caption("Raport techniczny do kontroli działania aplikacji. Skopiuj go ikoną kopiowania w prawym górnym rogu bloku tekstowego.")
+st.subheader("📋 Raport diagnostyczny NBA EDGE ENGINE")
+st.caption("Raport techniczny po skanowaniu. Kopiowanie: kliknij ikonę w prawym górnym rogu bloku tekstowego.")
     _diag_proj = st.session_state.get("projections")
     if not isinstance(_diag_proj, pd.DataFrame):
         _diag_proj = pd.DataFrame()
@@ -723,7 +729,7 @@ with st.expander("📋 Raport diagnostyczny NBA EDGE ENGINE", expanded=False):
     _diag_lines = [
         "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
         "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-        "Build: 3.2",
+        "Build: 3.3",
         "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
         "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
         "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -767,5 +773,5 @@ with st.expander("📋 Raport diagnostyczny NBA EDGE ENGINE", expanded=False):
         _diag_lines.append("BŁĄD DANYCH DRUŻYN: " + str(_diag_error))
     if st.session_state.get("scan_error"):
         _diag_lines.append("BŁĄD SKANU: " + str(st.session_state.get("scan_error")))
-    st.code("\\n".join(_diag_lines), language=None)
+    st.code("\n".join(_diag_lines), language=None)
 
