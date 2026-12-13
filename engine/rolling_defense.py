@@ -1,0 +1,217 @@
+"""Rolling historical opponent defense by player archetype.
+
+Uses only player-game logs strictly before the target slate date. Rates are
+observed per-player-game, not full team totals, because the available log set
+may contain only players on current slate rosters. This is diagnostic context:
+it never changes the primary projection or betting probability.
+"""
+import math
+import pandas as pd
+
+from .defensive_profiles import MARKET_MAP, STAT_COLUMNS, classify_archetype
+from .teams import canonical_team_abbr
+
+ROLLING_DEFENSE_VERSION = 1
+DEFAULT_WINDOW_GAMES = 10
+MIN_WINDOW_GAMES = 5
+MIN_PLAYERS = 3
+MAX_RAW_DEVIATION = 0.25
+MAX_SHRUNK_DEVIATION = 0.06
+
+
+def _number(value):
+    try:
+        result = float(value)
+        return result if math.isfinite(result) else math.nan
+    except (TypeError, ValueError):
+        return math.nan
+
+
+def build_rolling_archetype_defense_profile(
+    game_logs, roster, as_of_date, window_games=DEFAULT_WINDOW_GAMES,
+    min_team_games=MIN_WINDOW_GAMES, min_players=MIN_PLAYERS,
+    min_classification_games=5,
+):
+    """Build opponent × archetype profile over each opponent's last N games.
+
+    All logs on/after as_of_date are excluded before classification and profile
+    construction. Each opponent contributes at most N distinct historical games.
+    """
+    columns = [
+        "Opponent", "Archetype", "Games in window", "Player-games", "Players",
+        "Window start", "Window end", "Status", "Sample reliability",
+    ]
+    for market in MARKET_MAP:
+        columns.extend([
+            f"Recent observed {market}/player-game",
+            f"Recent league {market}/player-game",
+            f"Recent {market} raw factor",
+            f"Recent {market} shrunk factor",
+        ])
+    empty_meta = {
+        "status": "NO DATA", "log_rows": 0, "profile_rows": 0,
+        "covered_rows": 0, "window_games": int(window_games),
+        "as_of_date_exclusive": str(as_of_date),
+        "sample_scope": "Observed player-game rates from current slate roster players only.",
+        "errors": [],
+    }
+    if (game_logs is None or game_logs.empty or roster is None or roster.empty
+            or not {"PLAYER_ID", "EVENT_ID", "OPPONENT", "GAME_DATE"}.issubset(game_logs.columns)
+            or "PLAYER_ID" not in roster.columns):
+        empty_meta["errors"] = ["Missing game logs, roster IDs, event IDs, opponent or game dates."]
+        return pd.DataFrame(columns=columns), empty_meta
+    try:
+        window_games = int(window_games)
+        min_team_games = int(min_team_games)
+        min_players = int(min_players)
+        if window_games < 1 or min_team_games < 1 or min_players < 1:
+            raise ValueError
+    except (TypeError, ValueError):
+        empty_meta["status"] = "INVALID CONFIGURATION"
+        empty_meta["errors"] = ["Window and sample thresholds must be positive integers."]
+        return pd.DataFrame(columns=columns), empty_meta
+
+    logs = game_logs.copy()
+    logs["PLAYER_ID"] = logs["PLAYER_ID"].astype(str)
+    logs["EVENT_ID"] = logs["EVENT_ID"].astype(str)
+    logs["OPPONENT"] = logs["OPPONENT"].fillna("").map(canonical_team_abbr)
+    dates = pd.to_datetime(logs["GAME_DATE"], errors="coerce", utc=True)
+    cutoff = pd.Timestamp(as_of_date)
+    cutoff = cutoff.tz_localize("UTC") if cutoff.tzinfo is None else cutoff.tz_convert("UTC")
+    logs = logs.loc[dates.notna() & (dates < cutoff)].copy()
+    logs["GAME_DATE"] = dates.loc[logs.index]
+    roster_use = roster[["PLAYER_ID"]].copy()
+    roster_use["PLAYER_ID"] = roster_use["PLAYER_ID"].astype(str)
+    roster_use = roster_use.drop_duplicates("PLAYER_ID")
+    logs = logs.merge(roster_use, on="PLAYER_ID", how="inner", validate="many_to_one")
+    logs = logs.drop_duplicates(["PLAYER_ID", "EVENT_ID"])
+    logs = logs.loc[
+        logs["OPPONENT"].astype(str).str.len().gt(0)
+        & logs["EVENT_ID"].astype(str).str.len().gt(0)
+    ].copy()
+    if logs.empty:
+        empty_meta.update({"status": "NO PRE-DATE LOGS", "errors": []})
+        return pd.DataFrame(columns=columns), empty_meta
+
+    for stat in STAT_COLUMNS:
+        logs[stat] = pd.to_numeric(logs[stat], errors="coerce") if stat in logs else float("nan")
+    player_stats = logs.groupby("PLAYER_ID")[STAT_COLUMNS].mean()
+    player_stats["GP"] = logs.groupby("PLAYER_ID")["EVENT_ID"].nunique()
+    player_stats = player_stats.loc[player_stats["GP"] >= int(min_classification_games)]
+    if player_stats.empty:
+        empty_meta.update({"status": "NO CLASSIFIABLE PLAYERS", "log_rows": int(len(logs))})
+        return pd.DataFrame(columns=columns), empty_meta
+    player_stats["Archetype"] = player_stats.apply(classify_archetype, axis=1)
+    player_stats = player_stats.loc[player_stats["Archetype"] != "UNKNOWN"]
+    if player_stats.empty:
+        empty_meta.update({"status": "NO CLASSIFIABLE PLAYERS", "log_rows": int(len(logs))})
+        return pd.DataFrame(columns=columns), empty_meta
+
+    logs = logs.merge(
+        player_stats[["Archetype"]], left_on="PLAYER_ID", right_index=True,
+        how="inner", validate="many_to_one"
+    )
+    metrics = list(MARKET_MAP.values())
+    keys = ["OPPONENT", "Archetype", "EVENT_ID"]
+    game_rows = logs.groupby(keys).agg(
+        **{stat: (stat, "mean") for stat in metrics},
+        **{"Game date": ("GAME_DATE", "min"), "Player count": ("PLAYER_ID", "nunique")}
+    ).reset_index()
+    game_rows = game_rows.sort_values("Game date")
+    selected = []
+    for _, group in game_rows.groupby("OPPONENT", sort=False):
+        selected.append(group.tail(window_games))
+    recent = pd.concat(selected, ignore_index=True) if selected else pd.DataFrame()
+    if recent.empty:
+        empty_meta.update({"status": "NO RECENT GAMES", "log_rows": int(len(logs))})
+        return pd.DataFrame(columns=columns), empty_meta
+
+    league = recent.groupby("Archetype")[metrics].mean()
+    rows = []
+    for (opponent, archetype), group in recent.groupby(["OPPONENT", "Archetype"]):
+        games = int(group["EVENT_ID"].nunique())
+        player_mask = (logs["OPPONENT"] == opponent) & (logs["Archetype"] == archetype)
+        player_ids = int(logs.loc[player_mask, "PLAYER_ID"].nunique())
+        row = {
+            "Opponent": opponent,
+            "Archetype": archetype,
+            "Games in window": games,
+            "Player-games": int(group["Player count"].sum()),
+            "Players": player_ids,
+            "Window start": str(group["Game date"].min().date()),
+            "Window end": str(group["Game date"].max().date()),
+            "Status": "SUFFICIENT SAMPLE" if games >= min_team_games and player_ids >= min_players
+                      else "INSUFFICIENT SAMPLE",
+            "Sample reliability": round(min(1.0, games / float(window_games))
+                                         * min(1.0, player_ids / float(min_players)), 3),
+        }
+        baseline = league.loc[archetype]
+        for market, stat in MARKET_MAP.items():
+            value = _number(group[stat].mean())
+            base = _number(baseline.get(stat))
+            row[f"Recent observed {market}/player-game"] = round(value, 3) if math.isfinite(value) else math.nan
+            row[f"Recent league {market}/player-game"] = round(base, 3) if math.isfinite(base) else math.nan
+            raw = value / base if math.isfinite(value) and math.isfinite(base) and base > 0 else math.nan
+            if math.isfinite(raw):
+                raw = min(1.0 + MAX_RAW_DEVIATION, max(1.0 - MAX_RAW_DEVIATION, raw))
+                shrunk = 1.0 + (raw - 1.0) * 0.25 * row["Sample reliability"]
+                shrunk = min(1.0 + MAX_SHRUNK_DEVIATION, max(1.0 - MAX_SHRUNK_DEVIATION, shrunk))
+            else:
+                shrunk = math.nan
+            row[f"Recent {market} raw factor"] = round(raw, 4) if math.isfinite(raw) else math.nan
+            row[f"Recent {market} shrunk factor"] = round(shrunk, 4) if math.isfinite(shrunk) else math.nan
+        rows.append(row)
+
+    profile = pd.DataFrame(rows, columns=columns)
+    covered = int((profile["Status"] == "SUFFICIENT SAMPLE").sum())
+    meta = {
+        "status": "OK" if covered else "PARTIAL",
+        "log_rows": int(len(logs)),
+        "classified_players": int(player_stats.shape[0]),
+        "profile_rows": int(len(profile)),
+        "covered_rows": covered,
+        "window_games": window_games,
+        "min_team_games": min_team_games,
+        "min_players": min_players,
+        "as_of_date_exclusive": str(as_of_date),
+        "sample_scope": "Observed per-player-game rates; current slate roster players only, not full team totals.",
+        "future_rows_excluded": int((pd.to_datetime(game_logs["GAME_DATE"], errors="coerce", utc=True) >= cutoff).sum()),
+        "errors": [],
+    }
+    return profile.sort_values(["Opponent", "Archetype"]).reset_index(drop=True), meta
+
+
+def attach_rolling_archetype_defense_context(projections, roster_with_roles, profile):
+    """Attach recent matchup evidence as read-only columns; do not alter projections."""
+    if projections is None or projections.empty:
+        return pd.DataFrame() if projections is None else projections.copy()
+    result = projections.copy()
+    derived = [
+        "Recent archetype defense status", "Recent archetype defense games",
+        "Recent archetype defense players",
+    ] + [f"Recent Archetype {market} factor" for market in MARKET_MAP]
+    result = result.drop(columns=derived, errors="ignore")
+    if "Archetype" not in roster_with_roles.columns or profile is None or profile.empty:
+        result["Recent archetype defense status"] = "NO DATA"
+        return result
+    roles = roster_with_roles[["PLAYER_ID", "Archetype"]].copy()
+    roles["Player ID"] = roles["PLAYER_ID"].astype(str)
+    roles = roles[["Player ID", "Archetype"]].drop_duplicates("Player ID")
+    if "Player ID" not in result.columns:
+        result["Recent archetype defense status"] = "NO PLAYER ID"
+        return result
+    result["Player ID"] = result["Player ID"].astype(str)
+    result = result.merge(roles, on="Player ID", how="left", validate="many_to_one")
+    factors = [f"Recent {market} shrunk factor" for market in MARKET_MAP]
+    use = profile[[
+        "Opponent", "Archetype", "Games in window", "Players", "Status", *factors
+    ]].rename(columns={
+        "Games in window": "Recent archetype defense games",
+        "Players": "Recent archetype defense players",
+        "Status": "Recent archetype defense status",
+        **{f"Recent {market} shrunk factor": f"Recent Archetype {market} factor"
+           for market in MARKET_MAP},
+    })
+    result = result.merge(use, on=["Opponent", "Archetype"], how="left", validate="many_to_one")
+    result["Recent archetype defense status"] = result["Recent archetype defense status"].fillna("NO MATCHUP SAMPLE")
+    return result
