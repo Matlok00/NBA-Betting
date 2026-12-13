@@ -288,10 +288,13 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
 
             pace_status = output_context["Pace status"]
             recent_sample = max(gp10 or 0, gp5 or 0)
+            season_games = num(player, "GP") or 0.0
             if season_rate is None and recent_sample < 5:
                 projection_quality = "INSUFFICIENT — RECENT SAMPLE <5"
             elif season_rate is None:
                 projection_quality = "LIMITED — RECENT ONLY"
+            elif season_games < 10:
+                projection_quality = "LIMITED — SEASON SAMPLE <10"
             elif recent_rate is None:
                 projection_quality = "SEASON ONLY — NO RECENT FORM"
             elif recent_sample < 5:
