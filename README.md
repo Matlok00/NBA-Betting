@@ -130,4 +130,5 @@ GitHub Actions runs the offline pytest suite on pushes and pull requests (`.gith
 - Injury absences are connected to rotation context. The app reports absent teammates' known season MPG, observed player minute uplift versus season, and whether a clear recent minute uptick exists.
 - No speculative redistribution: absent teammate MPG is not automatically added to another player's projection. The applied injury adjustment remains 0.0 until lineup/on-off evidence supports a defensible allocation. An observed uptick is not automatically attributed to an injury.
 - UI shows minute confidence and rotation opportunity status; detailed model fields are available in the expanded card.
+- `READY FOR BOOKMAKER LINE CHECK` now also requires high-confidence season + L10 minutes and a confirmed AVAILABLE/PROBABLE injury-feed status. Medium/low minute confidence stays SHORTLIST ONLY.
 - Automated tests cover sample-aware blending, low-sample shrinkage, recent-only fallback, missing baselines and the no-fabricated-injury-adjustment rule.
