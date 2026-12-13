@@ -88,7 +88,7 @@ if getattr(team_defense_profiles_module, "TEAM_DEFENSE_PROFILE_VERSION", 0) < 3:
     importlib.reload(team_defense_profiles_module)
 build_team_defense_profile = team_defense_profiles_module.build_team_defense_profile
 import engine.teams as teams_module
-if getattr(teams_module, "TEAM_NORMALIZATION_VERSION", 0) < 2:
+if getattr(teams_module, "TEAM_NORMALIZATION_VERSION", 0) < 3:
     importlib.reload(teams_module)
 ESPN_TEAM_IDS = teams_module.ESPN_TEAM_IDS
 TEAM_ABBR_BY_ESPN_ID = teams_module.TEAM_ABBR_BY_ESPN_ID
@@ -348,7 +348,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.51 • Duplicate Team-Stat Columns Fix")
+st.caption("Build 3.52 • Null-Safe Team Identity Normalization")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
