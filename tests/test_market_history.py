@@ -7,13 +7,13 @@ def lines_frame():
     return pd.DataFrame([
         {"PLAYER_ID": "p1", "EVENT_ID": "g1", "GAME_START_UTC": "2026-12-10T01:00:00Z",
          "CAPTURED_AT_UTC": "2026-12-10T00:30:00Z", "Market": "PTS", "Line": 24.5,
-         "Odds": 1.91, "Bookmaker": "Betclic"},
+         "OverOdds": 1.91, "UnderOdds": 1.91, "Bookmaker": "Betclic"},
         {"PLAYER_ID": "p1", "EVENT_ID": "g1", "GAME_START_UTC": "2026-12-10T01:00:00Z",
          "CAPTURED_AT_UTC": "2026-12-10T00:50:00Z", "Market": "PTS", "Line": 25.5,
-         "Odds": 1.85, "Bookmaker": "Betclic"},
+         "OverOdds": 1.85, "UnderOdds": 1.87, "Bookmaker": "Betclic"},
         {"PLAYER_ID": "p1", "EVENT_ID": "g1", "GAME_START_UTC": "2026-12-10T01:00:00Z",
          "CAPTURED_AT_UTC": "2026-12-10T01:05:00Z", "Market": "PTS", "Line": 26.5,
-         "Odds": 1.80, "Bookmaker": "Betclic"},
+         "OverOdds": 1.80, "UnderOdds": 1.90, "Bookmaker": "Betclic"},
     ])
 
 
@@ -33,7 +33,7 @@ def test_invalid_schema_fails_closed():
 
 def test_bad_odds_market_and_timestamp_are_rejected():
     frame = lines_frame().iloc[[0]].copy()
-    frame.loc[frame.index[0], "Odds"] = 1.0
+    frame.loc[frame.index[0], "OverOdds"] = 1.0
     clean, meta = validate_historical_lines(frame)
     assert clean.empty
     assert meta["rejected_rows"] == 1
@@ -75,3 +75,18 @@ def test_integer_line_push_is_not_counted_as_binary_over_under_outcome():
     assert pd.isna(detail.iloc[0]["Observed OVER"])
     assert metrics.iloc[0]["Pushes"] == 1
     assert metrics.iloc[0]["Decisive outcomes"] == 0
+
+
+
+def test_over_and_under_ev_use_their_own_recorded_odds():
+    forecasts = pd.DataFrame([{
+        "PLAYER_ID": "p1", "EVENT_ID": "g1", "GAME_DATE": "2026-12-10",
+        "Market": "PTS", "Projection": 27.0, "Predicted SD": 5.0, "Actual": 29.0,
+    }])
+    frame = lines_frame().iloc[[0]].copy()
+    frame.loc[frame.index[0], "OverOdds"] = 1.80
+    frame.loc[frame.index[0], "UnderOdds"] = 2.10
+    detail, _, _ = evaluate_historical_line_reliability(forecasts, frame)
+    assert detail.iloc[0]["OverOdds"] == 1.80
+    assert detail.iloc[0]["UnderOdds"] == 2.10
+    assert detail.iloc[0]["OVER EV / 1u"] != detail.iloc[0]["UNDER EV / 1u"]
