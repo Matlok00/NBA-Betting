@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.16
+# NBA EDGE ENGINE — Build 3.20
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -317,3 +317,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Corrected the Build 3.18 position profile: it now reports observed per-player-game averages instead of summing only the subset of current-slate roster players and presenting that as full opponent team allowance.
 - Added deterministic synthetic league corpus: 30 teams, 450 players, five role archetypes, 3,600 player-game rows and deliberate matchup signals (ATL vs rim protectors / primary creators). Both a generator and static CSV files are in tests/fixtures/; this is test-only data, never used in live app projections.
 - Tests cover role classification, full-league synthetic coverage, injected signal detection, date leakage, missing-date rejection, minimum sample gates, per-player-game interpretation and app integration.
+
+
+## Build 3.20 — opponent defense totals no longer depend on pace endpoint
+- PBP Stats `get-totals` opponent data now uses the provider `GamesPlayed` field as the primary denominator: season totals divided by games played produce opponent allowed per game.
+- This removes the dependency on the separate pace-summary endpoint for rebounds, assists, made threes, attempts, steals, blocks, turnovers, offensive/defensive rebounds and free-throw attempts.
+- If `GamesPlayed` is absent, the adapter only uses the previous possessions × independently verified pace fallback; otherwise it returns no data rather than fabricating rates.
+- Diagnostics report the normalization mode per team, provider fields recognized, output metrics and team coverage. Defensive rating is calculated from opponent points per offensive possession only when both inputs are present.
+- Position/archetype profiles remain separate sampled player-game context and are not represented as full-team defensive allowance or used to change projections.
+- Tests cover provider game-count normalization without pace, the verified-pace fallback, missing denominators and schema mismatch.
