@@ -137,3 +137,22 @@ def test_projection_quality_marks_small_recent_sample():
     row = df[df["Market"] == "3PM"].iloc[0]
     assert row["Recent sample games"] == 3
     assert row["Projection quality"] == "INSUFFICIENT — RECENT SAMPLE <5"
+
+
+def test_historical_rotation_uplift_changes_minutes_and_player_projections():
+    base = pts_row(build_player_projections(
+        espn_players(), opponent_by_team={"LAL": "DEN"}
+    ))
+    adjusted = pts_row(build_player_projections(
+        espn_players(), opponent_by_team={"LAL": "DEN"},
+        minute_adjustments={"1966": {
+            "minutes": 3.0,
+            "status": "HISTORICAL NON-APPEARANCE SIGNAL — PARTIALLY VERIFIED",
+            "evidence": "out teammate: 3 absent / 8 present",
+            "out_teammates": "out teammate",
+        }}
+    ))
+    assert adjusted["Projected minutes"] == base["Projected minutes"] + 3.0
+    assert adjusted["Injury minutes adjustment"] == 3.0
+    assert adjusted["Rotation adjustment status"].startswith("HISTORICAL NON-APPEARANCE")
+    assert adjusted["Projection"] > base["Projection"]
