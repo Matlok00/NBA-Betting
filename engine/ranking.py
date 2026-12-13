@@ -86,6 +86,16 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
             reasons.append("pace unavailable")
         reasons.append(f"minutes confidence: {minute_text or 'NO DATA'}")
         reasons.append(f"projection quality: {quality_text or 'NO DATA'}")
+        opportunity_status = str(row.get("Opportunity shadow status", "NO TRACKING DATA"))
+        opportunity_shadow = _number(row.get("Opportunity shadow projection"))
+        opportunity_delta = _number(row.get("Opportunity shadow delta"))
+        opportunity_weight = _number(row.get("Opportunity research weight %"), 0.0) or 0.0
+        if opportunity_shadow is not None:
+            reasons.append(
+                f"opportunity shadow {opportunity_shadow:.2f} "
+                f"(delta {opportunity_delta if opportunity_delta is not None else 0.0:+.2f}; "
+                f"{opportunity_status}; NOT USED IN RANKING)"
+            )
         if tracking_weight > 0:
             reasons.append(
                 f"{tracking_status}; tracking sample {tracking_games} GP; "
@@ -122,6 +132,18 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
             "Tracking status": tracking_status,
             "Tracking sample games": tracking_games,
             "Tracking blend weight %": tracking_weight,
+            "Opportunity shadow status": opportunity_status,
+            "Opportunity shadow projection": opportunity_shadow,
+            "Opportunity shadow delta": opportunity_delta,
+            "Opportunity research weight %": opportunity_weight,
+            "Opportunity sample alignment": str(row.get("Opportunity sample alignment", "NO DATA")),
+            "Opportunity rate per 36": _number(row.get("Opportunity rate per 36")),
+            "Actual stat rate per 36": _number(row.get("Actual stat rate per 36")),
+            "Opportunity conversion %": _number(
+                row.get("Potential assist conversion %") if str(row.get("Market")) == "AST"
+                else row.get("Rebound chance conversion %") if str(row.get("Market")) == "REB"
+                else None
+            ),
             "Historical top defender": defender_name if defender_name != "nan" else "NO DATA",
             "Historical matchup minutes": defender_minutes,
             "Historical matchup possessions": defender_possessions,
