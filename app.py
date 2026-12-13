@@ -9,7 +9,8 @@ import importlib
 import engine.projections as projections_module
 import engine.sources as source_module
 if (not hasattr(source_module, "fetch_espn_player_recent_form")
-        or not hasattr(source_module, "fetch_espn_rotation_game_logs")):
+        or not hasattr(source_module, "fetch_espn_rotation_game_logs")
+        or not hasattr(source_module, "fetch_nba_player_tracking_stats")):
     importlib.reload(source_module)
 from engine.budget import run_within_budget
 from engine.data_quality import validate_player_roster
@@ -34,7 +35,7 @@ from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_ab
 # Streamlit keeps imported modules in memory across redeploys, so an older engine.projections
 # can survive an update and crash with a signature mismatch. Reload it if it is older than
 # this app expects (no Streamlit calls here: set_page_config must stay the first one).
-REQUIRED_PROJECTION_API = 12
+REQUIRED_PROJECTION_API = 13
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     importlib.reload(projections_module)
 build_player_projections = projections_module.build_player_projections
@@ -45,11 +46,12 @@ fetch_espn_player_baselines = getattr(source_module, "fetch_espn_player_baseline
 season_for_date = getattr(source_module, "season_for_date", None)
 
 # Total time the scan waits for all NBA Stats tables together (they run in parallel).
-NBA_STATS_BUDGET_SECONDS = 12
+NBA_STATS_BUDGET_SECONDS = 14
 ESPN_TEAM_CONTEXT_BUDGET_SECONDS = 12
 NBA_STATS_SOURCE_VERSION = getattr(source_module, "NBA_STATS_ADAPTER_VERSION", "UNKNOWN")
 fetch_espn_player_recent_form = getattr(source_module, "fetch_espn_player_recent_form", None)
 fetch_espn_rotation_game_logs = getattr(source_module, "fetch_espn_rotation_game_logs", None)
+fetch_nba_player_tracking_stats = getattr(source_module, "fetch_nba_player_tracking_stats", None)
 
 # ESPN team IDs and abbreviation normalisation live in engine/teams.py. The ID map
 # also repairs older cached slate adapters that omit away_id/home_id.
@@ -259,6 +261,7 @@ def reset_diagnostics():
         "recent_fallback_meta": {}, "team_stats_count": 0, "opponent_stats_count": 0,
         "team_data_errors": [], "team_context_meta": {}, "nba_timings": {}, "recent_errors": [],
         "source_errors": [], "player_count": 0, "team_id_count": 0,
+        "tracking_meta": {"status": "NOT RUN", "matched_players": 0, "passing_players": 0, "rebounding_players": 0},
         "player_columns": [], "unresolved_teams": [],
     }
     for key, value in defaults.items():
@@ -266,7 +269,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.10 • Empirical Volatility • Walk-Forward • Matchup Value Engine")
+st.caption("Build 3.11 • Player Tracking • Opportunity Projections • Walk-Forward Validation")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -364,13 +367,15 @@ if games:
                         # team pace, opponent defence) are fetched in parallel under ONE shared time budget.
                         # A miss means "no data" for that part, never a hanging scan.
                         nba_labels = {"L10": "Ostatnie 10 meczów", "L5": "Ostatnie 5 meczów",
-                                      "TEAM": "Tempo drużyn", "OPP": "Obrona drużyn"}
+                                      "TEAM": "Tempo drużyn", "OPP": "Obrona drużyn",
+                                      "TRACK": "Tracking — potential assists / rebound chances"}
                         nba_jobs = {}
                         for label, fn_name, fn_kwargs in [
                             ("L10", "fetch_nba_player_recent_stats", {"last_n_games": 10}),
                             ("L5", "fetch_nba_player_recent_stats", {"last_n_games": 5}),
                             ("TEAM", "fetch_nba_team_stats", {}),
                             ("OPP", "fetch_nba_team_opponent_stats", {}),
+                            ("TRACK", "fetch_nba_player_tracking_stats", {}),
                         ]:
                             nba_fn = getattr(source_module, fn_name, None)
                             if nba_fn is not None:
@@ -442,6 +447,31 @@ if games:
 
                         st.session_state.recent_fallback_meta = recent_fallback_meta
                         st.session_state.recent_match = final_recent_reports
+
+                        # Tracking opportunities are supplied by NBA optical tracking, not ESPN.
+                        # Match by unique player name/team because ESPN and NBA Stats IDs differ.
+                        tracking_raw = nba_data.get("TRACK", pd.DataFrame())
+                        tracking_stats, tracking_match = match_recent_to_espn(players, tracking_raw)
+                        tracking_status = (
+                            tracking_raw.attrs.get("status", "PARTIAL")
+                            if isinstance(tracking_raw, pd.DataFrame) and not tracking_raw.empty
+                            else ("UNAVAILABLE" if "TRACK" in nba_errors else "NO DATA")
+                        )
+                        tracking_meta = {
+                            "status": tracking_status,
+                            "requested": int(len(players)),
+                            "received": int(len(tracking_raw)) if isinstance(tracking_raw, pd.DataFrame) else 0,
+                            "matched_players": int(tracking_match.get("matched", 0)),
+                            "passing_players": int(
+                                tracking_stats["POTENTIAL_AST"].notna().sum()
+                            ) if not tracking_stats.empty and "POTENTIAL_AST" in tracking_stats else 0,
+                            "rebounding_players": int(
+                                tracking_stats["REB_CHANCES"].notna().sum()
+                            ) if not tracking_stats.empty and "REB_CHANCES" in tracking_stats else 0,
+                            "errors": list(tracking_raw.attrs.get("source_errors", {}).items())
+                                if isinstance(tracking_raw, pd.DataFrame) else [],
+                        }
+                        st.session_state.tracking_meta = tracking_meta
 
                         # Team pace and opponent defence drive the pace and matchup corrections.
                         team_stats = canonicalize_team_column(nba_data.get("TEAM"))
@@ -573,7 +603,8 @@ if games:
                             players, recent_stats_5=recent5, recent_stats_10=recent10,
                             team_stats=team_stats, opponent_by_team=opponents,
                             opponent_stats=opponent_stats,
-                            minute_adjustments=rotation_adjustments
+                            minute_adjustments=rotation_adjustments,
+                            tracking_stats=tracking_stats
                         )
 
                         # Availability gate: injury statuses and historical rotation evidence stay separate.
@@ -623,6 +654,10 @@ _diag_lines = [
     "Drużyny z danymi obrony: " + str(st.session_state.get("opponent_stats_count", 0)),
     "ESPN Team Context: " + str((st.session_state.get("team_context_meta", {}) or {}).get("status", "NO DATA")) + " | pobrano: " + str((st.session_state.get("team_context_meta", {}) or {}).get("received", 0)) + "/" + str((st.session_state.get("team_context_meta", {}) or {}).get("requested", 0)) + " | timeout: " + str((st.session_state.get("team_context_meta", {}) or {}).get("timed_out", 0)),
     "Metryki ESPN team: pace/defense = " + str((st.session_state.get("team_context_meta", {}) or {}).get("team_metrics", [])) + " / " + str((st.session_state.get("team_context_meta", {}) or {}).get("opponent_metrics", [])),
+    "NBA Tracking: " + str((st.session_state.get("tracking_meta", {}) or {}).get("status", "NO DATA"))
+        + " | dopasowani: " + str((st.session_state.get("tracking_meta", {}) or {}).get("matched_players", 0))
+        + " | potential AST: " + str((st.session_state.get("tracking_meta", {}) or {}).get("passing_players", 0))
+        + " | rebound chances: " + str((st.session_state.get("tracking_meta", {}) or {}).get("rebounding_players", 0)),
     "Status kontuzji: " + str(_diag_injury.get("status", "NO DATA")) + " | ESPN: " + str(_diag_injury.get("espn_status", "NO DATA")) + " | NBA Official: " + str(_diag_injury.get("official_status", "NO DATA")) + " | rekordy: " + str(_diag_injury.get("rows", 0)),
     "Rotacja historyczna: " + str(_diag_rotation.get("status", "NO DATA")) + " | team-games: " + str(_diag_rotation.get("team_games", 0)) + " | player-games: " + str(_diag_rotation.get("history_rows", 0)) + " | skorygowani: " + str(_diag_rotation.get("adjusted_players", 0)),
     "Czasówki źródeł: " + (str(_diag_timing) if _diag_timing else "NO DATA"),
@@ -677,7 +712,7 @@ if not projections.empty:
         "Linia fair jest punktem odniesienia modelu, a nie linią bukmachera ani rekomendacją OVER/UNDER. SD może pochodzić z empirycznych logów zawodnika, ale nadal nie jest skalibrowane OOS dla kontekstowego silnika. "
         + ("Korekty tempa i pace-normalized matchup są stosowane. " if team_ready
            else "Dane tempa/obrony drużyn nie zostały pobrane — korekty tempa i matchupu NIE są stosowane. ")
-        + "Minutes Engine uwzględnia trend minut. Injury Redistribution stosuje wyłącznie małe, historycznie potwierdzone sygnały przy dostępnych próbach; brak występu w meczu nie potwierdza kontuzji. Dane lineup/on-off i trackingowe nadal nie są dostępne."
+        + "Minutes Engine uwzględnia trend minut. AST/REB mogą wykorzystywać potential assists i rebound chances z NBA optical tracking, jeśli źródło zwróci dane i próbka wynosi co najmniej 10 meczów. Tracking nie identyfikuje indywidualnego obrońcy ani schematu PnR. Brak danych nie jest zastępowany szacunkiem."
     )
     recent5_n = st.session_state.get("recent5_count", 0)
     recent10_n = st.session_state.get("recent10_count", 0)
