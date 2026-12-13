@@ -80,3 +80,33 @@ def test_team_defense_profile_caps_and_shrinks_extreme_factor():
     atl = profile[(profile["Opponent"] == "ATL") & (profile["Market"] == "REB")].iloc[0]
     assert atl["Raw defense factor"] <= 1.25
     assert atl["Shrunk defense factor"] <= 1.05
+
+
+
+def test_team_defense_profile_ranks_weaknesses_by_market():
+    totals = sample_totals()
+    # Give the profile full 20-team coverage so strength/weakness labels are allowed.
+    teams = [f"T{i:02d}" for i in range(20)]
+    extra = pd.DataFrame([{
+        "TEAM_ABBREVIATION": team,
+        "OPPONENT_STATS_GAMES_PLAYED": 25,
+        "OPPONENT_STATS_DENOMINATOR": "GamesPlayed",
+        "OPP_PACE": 100.0,
+        "OPP_PTS": 110.0,
+        "OPP_REB": 44.0,
+    } for team in teams])
+    totals = pd.concat([totals, extra], ignore_index=True)
+    stats = pd.DataFrame([
+        {"TEAM_ABBREVIATION": team, "PACE": 100.0}
+        for team in list(totals["TEAM_ABBREVIATION"])
+    ])
+    profile, meta = build_team_defense_profile(totals, stats)
+    atl = profile[(profile["Opponent"] == "ATL") & (profile["Market"] == "REB")].iloc[0]
+    assert atl["Defense rank"] == 1
+    assert atl["Defense label"] == "WEAKNESS"
+    assert meta["league_coverage_by_market"]["REB"] == 26
+
+
+def test_small_league_coverage_does_not_claim_weakness_or_strength():
+    profile, _ = build_team_defense_profile(sample_totals(), sample_team_stats())
+    assert profile["Defense label"].str.contains("LIMITED LEAGUE COVERAGE").all()
