@@ -40,7 +40,7 @@ STATUS_MAP = {
 }
 
 # Statuses that remove a player from recommendations until availability is confirmed.
-EXCLUDED_STATUSES = {"OUT", "DOUBTFUL", "QUESTIONABLE", "DAY-TO-DAY", "UNKNOWN", "NO DATA"}
+EXCLUDED_STATUSES = {"OUT", "DOUBTFUL", "QUESTIONABLE", "DAY-TO-DAY", "UNKNOWN", "NO DATA", "CONFLICTING"}
 
 # When one player appears more than once, the most restrictive status wins.
 SEVERITY = {"OUT": 5, "DOUBTFUL": 4, "QUESTIONABLE": 3, "DAY-TO-DAY": 3,
@@ -120,6 +120,20 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
     out = projections.copy()
     injuries = injuries if injuries is not None else pd.DataFrame(columns=COLUMNS)
 
+    # The current ESPN roster is the team-identity authority for this slate.
+    # A stale/traded team assignment must not mark the wrong player OUT or transfer
+    # that absence to teammates.
+    roster_team_by_id, roster_team_by_name = {}, {}
+    if players is not None and not players.empty:
+        for _, player in players.iterrows():
+            player_id = str(player.get("PLAYER_ID", "") or "").strip()
+            player_name = normalize_name(player.get("PLAYER_NAME"))
+            player_team = canonical_team_abbr(player.get("TEAM_ABBREVIATION"))
+            if player_id and player_team:
+                roster_team_by_id[player_id] = player_team
+            if player_name and player_team:
+                roster_team_by_name[(player_name, player_team)] = player_team
+
     by_id, by_name_team = {}, {}
     for _, rec in injuries.iterrows():
         row = rec.to_dict()
@@ -142,7 +156,14 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
     out_rows = injuries[injuries["STATUS"] == "OUT"] if not injuries.empty else injuries
     for _, rec in out_rows.iterrows():
         team = canonical_team_abbr(rec["TEAM_ABBREVIATION"])
-        mpg = minutes_by_id.get(str(rec["PLAYER_ID"]))
+        injury_id = str(rec.get("PLAYER_ID", "") or "").strip()
+        if players is not None and not players.empty:
+            roster_team = roster_team_by_id.get(injury_id)
+            if roster_team is None:
+                roster_team = roster_team_by_name.get((normalize_name(rec.get("PLAYER_NAME")), team))
+            if roster_team != team:
+                continue  # Unmatched/conflicting OUT entry: do not assign it to this team.
+        mpg = minutes_by_id.get(injury_id)
         if mpg is None:
             mpg = minutes_by_name.get((normalize_name(rec["PLAYER_NAME"]), team))
         out_by_team.setdefault(team, []).append(
@@ -153,8 +174,19 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
     for _, row in out.iterrows():
         pid = str(row.get("Player ID", "") or "")
         team = canonical_team_abbr(row.get("Team"))
-        matches = by_id.get(pid) or by_name_team.get((normalize_name(row.get("Player")), team))
-        if matches:
+        id_matches = by_id.get(pid, []) if pid else []
+        team_matches = [m for m in id_matches
+                        if canonical_team_abbr(m.get("TEAM_ABBREVIATION")) == team]
+        id_conflict = bool(id_matches and not team_matches)
+        matches = team_matches or (by_name_team.get((normalize_name(row.get("Player")), team))
+                                    if not id_matches else [])
+        if id_conflict:
+            status, note, source = (
+                "CONFLICTING",
+                "ID zawodnika występuje w feedzie kontuzji, ale przypisana drużyna nie zgadza się z aktualnym rosterem ESPN.",
+                "ESPN injuries feed + ESPN roster"
+            )
+        elif matches:
             hit = _most_restrictive(matches)
             status, note, source = hit["STATUS"], hit.get("DETAIL", ""), hit.get("SOURCE", "")
             raw_key = re.sub(r"[\s_-]+", "", str(hit.get("STATUS_RAW", "")).lower())
