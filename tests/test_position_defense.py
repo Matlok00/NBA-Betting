@@ -70,7 +70,7 @@ def test_attach_position_context_does_not_change_projection_value():
     result = attach_position_defense_context(projections, roster, profile)
     assert result.iloc[0]["Projection"] == 9.5
     assert result.iloc[0]["Position"] == "C"
-    assert result.iloc[0]["REB factor"] > 1
+    assert result.iloc[0]["Position REB factor"] > 1
 
 
 def test_position_profile_is_per_player_game_not_partial_roster_team_total():
