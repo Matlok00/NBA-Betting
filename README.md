@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 2.5
+# NBA EDGE ENGINE — Build 2.7
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -91,7 +91,7 @@ Use decimal odds. Side must be OVER or UNDER. Projection and StdDev must be gene
 - This change improves timeout discipline and observability; it does not guarantee that NBA Stats will accept requests from Streamlit Cloud. Provider availability must be confirmed by a fresh app run.
 
 
-## Build 2.5 — ESPN game-log fallback for recent form
+## Build 2.7 — ESPN game-log fallback for recent form
 - NBA Stats remains the primary L5/L10 provider.
 - If NBA Stats fails or does not match all slate players, the app requests ESPN Web API v3 athlete game logs for only the missing ESPN player IDs.
 - The parser supports the documented ESPN game-log layout (labels + per-game events/stats), computes separate L5 and L10 per-game averages, parses FG/3PT/FT made-attempted values, and excludes DNP rows with zero minutes.
@@ -99,3 +99,6 @@ Use decimal odds. Side must be OVER or UNDER. Projection and StdDev must be gene
 - ESPN fallback requests run concurrently with bounded request timeouts and a 24-second shared wait. Diagnostics report requested, received, and timed-out player counts.
 - Added parser regression tests for correct averages, made/attempted fields, and DNP exclusion.
 - This is a second data path, not a guarantee of full coverage. Any remaining missing players stay explicitly without recent form.
+
+
+Build 2.7: projekcje rynku bez sezonowej bazy są jawnie oznaczane jako `RECENT ONLY — NO SEASON BASELINE`, a wpływ ostatnich meczów jest raportowany jako 100%, nie jako pozorny blend sezonu i formy.
