@@ -109,31 +109,9 @@ def fetch_nba_team_stats(season):
     return df[keep].sort_values("NET_RATING", ascending=False)
 
 def fetch_official_injury_report():
-    """
-    Best-effort official PDF discovery. NBA's public report filenames are date/time-stamped
-    and can change. If discovery/parsing fails, return UNAVAILABLE rather than guessing.
-    """
-    urls = [
-        "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-12_06_00PM.pdf",
-        "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-12_05_00PM.pdf",
-    ]
-    errors = []
-    for url in urls:
-        try:
-            r = _get(url, timeout=15)
-            if r.headers.get("content-type","").lower().find("pdf") < 0 and not r.content.startswith(b"%PDF"):
-                continue
-            import pdfplumber
-            rows = []
-            with pdfplumber.open(io.BytesIO(r.content)) as pdf:
-                text = "\n".join(p.extract_text() or "" for p in pdf.pages)
-            for line in text.splitlines():
-                if any(s in line.upper() for s in ["OUT","QUESTIONABLE","DOUBTFUL","PROBABLE"]):
-                    rows.append({"Report line": line[:300]})
-            return {"rows": rows, "status": "PARTIALLY VERIFIED", "detail": "Pobrano oficjalny PDF NBA. Parser tekstu może nie odczytać wszystkich tabel; zweryfikuj raport źródłowy.", "url": url}
-        except Exception as e:
-            errors.append(str(e))
-    return {"rows": [], "status": "UNAVAILABLE", "detail": "Nie udało się odnaleźć/pobrać aktualnego oficjalnego PDF. Nie użyto zastępczych statusów. " + " | ".join(errors[:2])}
+    """Backward-compatible entry point for the dynamic official NBA report adapter."""
+    from .official_injuries import fetch_official_injury_report as fetch_dynamic
+    return fetch_dynamic()
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
