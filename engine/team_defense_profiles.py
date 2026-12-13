@@ -9,7 +9,7 @@ import pandas as pd
 
 from .teams import canonical_team_abbr
 
-TEAM_DEFENSE_PROFILE_VERSION = 1
+TEAM_DEFENSE_PROFILE_VERSION = 2
 MIN_GAMES = 10
 FULL_SAMPLE_GAMES = 30
 MAX_RAW_FACTOR_DEVIATION = 0.25
@@ -52,7 +52,7 @@ def build_team_defense_profile(opponent_totals, team_stats=None):
         "Opponent", "Market", "Allowed per game", "Pace-normalized allowed",
         "League pace-normalized average", "Raw defense factor",
         "Shrunk defense factor", "Games played", "Sample reliability",
-        "Status", "Source", "Denominator",
+        "Status", "Source", "Denominator", "Defense rank", "League percentile", "Defense label",
     ]
     if not isinstance(opponent_totals, pd.DataFrame) or opponent_totals.empty:
         return pd.DataFrame(columns=columns), {
@@ -130,6 +130,20 @@ def build_team_defense_profile(opponent_totals, team_stats=None):
     base["Shrunk defense factor"] = base["Shrunk defense factor"].clip(
         1.0 - MAX_SHRUNK_DEVIATION, 1.0 + MAX_SHRUNK_DEVIATION
     )
+    base["Defense rank"] = base.groupby("Market")["Raw defense factor"].rank(
+        method="min", ascending=False
+    ).astype(int)
+    base["League percentile"] = base.groupby("Market")["Raw defense factor"].rank(
+        method="average", pct=True, ascending=False
+    )
+    league_coverage = base.groupby("Market")["Opponent"].nunique().to_dict()
+    base["Defense label"] = base.apply(
+        lambda r: (
+            "WEAKNESS" if league_coverage.get(r["Market"], 0) >= 20 and r["League percentile"] <= 0.25
+            else "STRENGTH" if league_coverage.get(r["Market"], 0) >= 20 and r["League percentile"] >= 0.75
+            else "AVERAGE / LIMITED LEAGUE COVERAGE"
+        ), axis=1
+    )
     base["Status"] = "CURRENT SEASON SNAPSHOT — DESCRIPTIVE ONLY"
     covered = sorted(base["Market"].unique().tolist())
     teams = int(base["Opponent"].nunique())
@@ -138,6 +152,10 @@ def build_team_defense_profile(opponent_totals, team_stats=None):
         "teams": teams,
         "profile_rows": int(len(base)),
         "covered_markets": covered,
+        "markets_with_full_league_coverage": sorted(
+            market for market, count in league_coverage.items() if count >= 20
+        ),
+        "league_coverage_by_market": league_coverage,
         "league_pace": round(league_pace, 2) if league_pace else None,
         "min_games": MIN_GAMES,
         "errors": [],
