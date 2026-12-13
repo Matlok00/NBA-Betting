@@ -8,7 +8,7 @@ import pandas as pd
 
 from .minutes import project_minutes
 
-PROJECTION_API_VERSION = 13
+PROJECTION_API_VERSION = 14
 
 MARKETS = ["PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK", "PRA", "PR", "PA"]
 MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M", "FGA": "FGA", "STL": "STL", "BLK": "BLK"}
@@ -145,43 +145,52 @@ def _shot_opportunity_projection(season_row, row10, row5, min_season, min10,
     return projected
 
 
-def _tracking_opportunity_projection(tracking_row, market, projected_minutes):
-    """Project AST/REB from observed player tracking opportunities when sample is usable."""
+def _tracking_opportunity_projection(tracking_row, market, projected_minutes, season_row=None):
+    """Project AST/REB from tracking chances and an explicit conversion baseline.
+
+    Tracking endpoints do not consistently expose made AST/REB alongside chance
+    totals. If absent, use the matching ESPN season per-game stat as the conversion
+    numerator; never infer conversion from the opportunity count itself.
+    """
     if tracking_row is None or projected_minutes is None:
         return {"status": "NO TRACKING DATA"}
     if market == "AST":
         opportunities = num(tracking_row, "POTENTIAL_AST")
+        minutes = num(tracking_row, "TRACKING_MIN_PASSING")
+        games = num(tracking_row, "TRACKING_GP_PASSING")
         actual = num(tracking_row, "AST")
-        minutes = (num(tracking_row, "TRACKING_MIN_PASSING")
-                   or num(tracking_row, "TRACKING_MIN") or num(tracking_row, "MIN"))
-        games = (num(tracking_row, "TRACKING_GP_PASSING")
-                 or num(tracking_row, "TRACKING_GP") or num(tracking_row, "GP"))
+        actual_source = "NBA TRACKING AST"
+        if actual is None:
+            actual = num(season_row, "AST")
+            actual_source = "ESPN SEASON AST" if actual is not None else "NO ACTUAL STAT"
         label = "POTENTIAL ASSISTS"
     elif market == "REB":
         opportunities = num(tracking_row, "REB_CHANCES")
+        minutes = num(tracking_row, "TRACKING_MIN_REBOUNDING")
+        games = num(tracking_row, "TRACKING_GP_REBOUNDING")
         actual = num(tracking_row, "REB")
-        minutes = (num(tracking_row, "TRACKING_MIN_REBOUNDING")
-                   or num(tracking_row, "TRACKING_MIN") or num(tracking_row, "MIN"))
-        games = (num(tracking_row, "TRACKING_GP_REBOUNDING")
-                 or num(tracking_row, "TRACKING_GP") or num(tracking_row, "GP"))
-        if minutes is None:
-            minutes = num(tracking_row, "MIN")
-        if games is None:
-            games = num(tracking_row, "GP")
+        actual_source = "NBA TRACKING REB"
+        if actual is None:
+            actual = num(season_row, "REB")
+            actual_source = "ESPN SEASON REB" if actual is not None else "NO ACTUAL STAT"
         label = "REBOUND CHANCES"
     else:
         return {"status": "NOT APPLICABLE"}
+    if minutes is None:
+        minutes = num(tracking_row, "TRACKING_MIN") or num(tracking_row, "MIN")
+    if games is None:
+        games = num(tracking_row, "TRACKING_GP") or num(tracking_row, "GP")
     if (opportunities is None or actual is None or minutes is None
             or games is None or minutes <= 0 or games < 10
             or opportunities <= 0 or actual < 0 or actual > opportunities * 1.05):
-        return {"status": f"INSUFFICIENT / INVALID {label}"}
+        return {"status": f"INSUFFICIENT / INVALID {label}", "actual_source": actual_source}
     conversion = actual / opportunities
     if not (0.0 <= conversion <= 1.0):
-        return {"status": f"INVALID {label} CONVERSION"}
-    opportunity_rate = opportunities / minutes
-    projected_opportunities = opportunity_rate * projected_minutes
+        return {"status": f"INVALID {label} CONVERSION", "actual_source": actual_source}
+    projected_opportunities = (opportunities / minutes) * projected_minutes
     opportunity_projection = projected_opportunities * conversion
-    blend_weight = min(0.50, 0.65 * games / (games + 10.0))
+    # Shrink chance-based estimates toward the base projection; max 35% weight.
+    blend_weight = min(0.35, 0.50 * games / (games + 10.0))
     return {
         "status": f"APPLIED — {label}",
         "sample_games": int(games),
@@ -190,6 +199,7 @@ def _tracking_opportunity_projection(tracking_row, market, projected_minutes):
         "conversion_pct": conversion * 100.0,
         "opportunity_projection": opportunity_projection,
         "blend_weight": blend_weight,
+        "actual_source": actual_source,
     }
 
 
@@ -373,31 +383,38 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Projected rebound chances": pd.NA,
                 "Rebound chance conversion %": pd.NA,
                 "Tracking blend weight %": 0.0,
+                "Opportunity conversion source": "NO DATA",
+                "Opportunity-based projection": pd.NA,
             }
             if market in ("AST", "REB"):
                 opportunity = _tracking_opportunity_projection(
-                    tracking_row, market, minutes
+                    tracking_row, market, minutes, season_row=player
                 )
                 opportunity_info["Tracking status"] = opportunity.get("status", "NO TRACKING DATA")
                 opportunity_info["Tracking sample games"] = opportunity.get("sample_games", 0)
+                opportunity_info["Opportunity conversion source"] = opportunity.get("actual_source", "NO DATA")
                 if market == "AST" and opportunity.get("status") == "APPLIED — POTENTIAL ASSISTS":
                     projected_opportunity = opportunity["opportunity_projection"] * pace_factor * matchup_factor
                     weight = opportunity["blend_weight"]
                     projection = projection * (1.0 - weight) + projected_opportunity * weight
+                    adjusted_chances = opportunity["projected_opportunities"] * pace_factor * matchup_factor
                     opportunity_info.update({
                         "Potential assists per game": round(opportunity["opportunities_per_game"], 2),
-                        "Projected potential assists": round(opportunity["projected_opportunities"] * pace_factor, 2),
+                        "Projected potential assists": round(adjusted_chances, 2),
                         "Potential assist conversion %": round(opportunity["conversion_pct"], 1),
+                        "Opportunity-based projection": round(adjusted_chances * opportunity["conversion_pct"] / 100.0, 2),
                         "Tracking blend weight %": round(weight * 100, 1),
                     })
                 elif market == "REB" and opportunity.get("status") == "APPLIED — REBOUND CHANCES":
                     projected_opportunity = opportunity["opportunity_projection"] * pace_factor * matchup_factor
                     weight = opportunity["blend_weight"]
                     projection = projection * (1.0 - weight) + projected_opportunity * weight
+                    adjusted_chances = opportunity["projected_opportunities"] * pace_factor * matchup_factor
                     opportunity_info.update({
                         "Rebound chances per game": round(opportunity["opportunities_per_game"], 2),
-                        "Projected rebound chances": round(opportunity["projected_opportunities"] * pace_factor, 2),
+                        "Projected rebound chances": round(adjusted_chances, 2),
                         "Rebound chance conversion %": round(opportunity["conversion_pct"], 1),
+                        "Opportunity-based projection": round(adjusted_chances * opportunity["conversion_pct"] / 100.0, 2),
                         "Tracking blend weight %": round(weight * 100, 1),
                     })
             # Volatility remains empirical/proxy-based and is not a calibrated probability.
