@@ -1004,15 +1004,17 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                     team_matchups.extend([(away, home), (home, away)])
             roster_for_matchups = st.session_state.get("current_roster", pd.DataFrame())
             try:
+                direct_fetch = getattr(source_module, "fetch_nba_season_matchups", None) or fetch_nba_season_matchups
+                playtype_fetch = getattr(source_module, "fetch_nba_playtype_context", None) or fetch_nba_playtype_context
                 with st.spinner("Pobieram bezpośrednie matchup-y i Synergy play-type defense..."):
                     from concurrent.futures import ThreadPoolExecutor
                     with ThreadPoolExecutor(max_workers=2) as matchup_pool:
                         direct_future = matchup_pool.submit(
-                            fetch_nba_season_matchups, tuple(team_matchups),
+                            direct_fetch, tuple(team_matchups),
                             season_for_date(game_date), max_workers=12, budget_seconds=10
                         )
                         playtype_future = matchup_pool.submit(
-                            fetch_nba_playtype_context, season_for_date(game_date),
+                            playtype_fetch, season_for_date(game_date),
                             max_workers=10, budget_seconds=10
                         )
                         direct_matchups = direct_future.result()
