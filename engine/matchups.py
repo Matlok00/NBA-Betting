@@ -7,7 +7,7 @@ heavily before it can adjust a points projection.
 import math
 import pandas as pd
 
-from .players import normalize_name
+from .players import normalize_name, match_recent_to_espn
 from .teams import canonical_team_abbr
 
 
@@ -135,6 +135,49 @@ def summarize_player_defenders(matchup_rows, roster, min_matchup_minutes=8.0,
         "DEF_TEAM_ABBREVIATION": "Defender team",
     })
     return summary.reset_index(drop=True), detail.reset_index(drop=True)
+
+
+def match_playtype_players_to_espn(roster, player_offense):
+    """Match one unique Synergy identity row per player, then re-key all play-type rows.
+
+    The general recent-form matcher is intentionally unique-only. Synergy has several
+    rows per player (one per play type), so passing the full table directly would make
+    every player appear ambiguous. This adapter matches the identity table first and
+    maps the confirmed ESPN ID back onto every play-type row.
+    """
+    if player_offense is None or player_offense.empty:
+        return pd.DataFrame(), {
+            "espn_players": 0 if roster is None else len(roster),
+            "nba_rows": 0, "matched": 0, "by_method": {},
+            "espn_unmatched": [], "nba_unmatched_on_slate": 0,
+        }
+    identity_cols = ["PLAYER_ID", "PLAYER_NAME", "TEAM_ABBREVIATION"]
+    if not set(identity_cols).issubset(player_offense.columns):
+        return pd.DataFrame(), {
+            "espn_players": 0 if roster is None else len(roster),
+            "nba_rows": len(player_offense), "matched": 0, "by_method": {},
+            "espn_unmatched": [], "nba_unmatched_on_slate": len(player_offense),
+        }
+    identities = player_offense[identity_cols].drop_duplicates().copy()
+    matched, report = match_recent_to_espn(roster, identities)
+    if matched.empty:
+        return pd.DataFrame(), report
+    mapping = matched[["NBA_PLAYER_ID", "PLAYER_ID", "TEAM_ABBREVIATION"]].copy()
+    mapping["NBA_PLAYER_ID"] = mapping["NBA_PLAYER_ID"].astype(str)
+    mapping = mapping.rename(columns={"PLAYER_ID": "ESPN_PLAYER_ID"})
+    mapping = mapping.drop_duplicates(["NBA_PLAYER_ID", "TEAM_ABBREVIATION"])
+    out = player_offense.copy()
+    out["PLAYER_ID"] = out["PLAYER_ID"].astype(str)
+    out["TEAM_ABBREVIATION"] = out["TEAM_ABBREVIATION"].map(canonical_team_abbr)
+    mapping["TEAM_ABBREVIATION"] = mapping["TEAM_ABBREVIATION"].map(canonical_team_abbr)
+    out = out.merge(
+        mapping, left_on=["PLAYER_ID", "TEAM_ABBREVIATION"],
+        right_on=["NBA_PLAYER_ID", "TEAM_ABBREVIATION"],
+        how="inner", validate="many_to_one"
+    )
+    out["PLAYER_ID"] = out["ESPN_PLAYER_ID"].astype(str)
+    out = out.drop(columns=["NBA_PLAYER_ID", "ESPN_PLAYER_ID"], errors="ignore")
+    return out.reset_index(drop=True), report
 
 
 def summarize_playtype_matchups(player_offense, team_defense, projections,
