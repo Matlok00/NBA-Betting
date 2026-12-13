@@ -6,7 +6,7 @@ betting probabilities. Missing opportunity/tracking inputs are never fabricated.
 import math
 import pandas as pd
 
-PROJECTION_API_VERSION = 6
+PROJECTION_API_VERSION = 7
 
 MARKETS = ["PTS", "REB", "AST", "3PM"]
 MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M"}
@@ -262,8 +262,15 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
             data_status.append("TRACKING NO DATA")
 
             pace_status = output_context["Pace status"]
-            if season_rate is None:
+            recent_sample = max(gp10 or 0, gp5 or 0)
+            if season_rate is None and recent_sample < 5:
+                projection_quality = "INSUFFICIENT — RECENT SAMPLE <5"
+            elif season_rate is None:
                 projection_quality = "LIMITED — RECENT ONLY"
+            elif recent_rate is None:
+                projection_quality = "SEASON ONLY — NO RECENT FORM"
+            elif recent_sample < 5:
+                projection_quality = "PARTIAL — SMALL RECENT SAMPLE"
             elif pace_status == "NO DATA" or matchup_status != "APPLIED":
                 projection_quality = "PARTIAL — PACE/MATCHUP DATA MISSING"
             else:
@@ -277,6 +284,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Recent 10 avg": round(recent10_avg, 2) if recent10_avg is not None else None,
                 "Recent trend %": round(recent_change * 100, 1) if recent_change is not None else None,
                 "Recent form weight %": round(recent_weight * 100, 1),
+                "Recent sample games": int(recent_sample),
                 "Baseline": round(base, 2),
                 **shot_info,
                 "Opponent allowed avg": round(allowed, 2) if allowed is not None else "NO DATA",
