@@ -56,7 +56,7 @@ def test_rolling_profile_requires_minimum_historical_sample():
         logs, roster, as_of_date="2026-12-01", window_games=4,
         min_team_games=5, min_players=3
     )
-    assert (profile["Status"] == "INSUFFICIENT SAMPLE").all()
+    assert (profile["Status"] == "INSUFFICIENT MATCHUP SAMPLE").all()
     assert meta["covered_rows"] == 0
 
 
@@ -95,3 +95,34 @@ def test_attach_recent_defense_reuses_existing_archetype_column():
     assert "Archetype_x" not in attached.columns
     assert "Archetype_y" not in attached.columns
     assert attached["Recent archetype defense status"].iloc[0] == "SUFFICIENT SAMPLE"
+
+
+
+def test_recent_defense_requires_broad_league_baseline_coverage():
+    roster, logs = make_full_league_defense_fixture()
+    # Restrict the comparison baseline to four opponents while retaining
+    # enough recent games and players against ATL itself.
+    logs = logs[logs["OPPONENT"].isin(["ATL", "BOS", "BKN", "CHA"])].copy()
+    profile, meta = build_rolling_archetype_defense_profile(
+        logs, roster, as_of_date="2026-12-01", window_games=6,
+        min_team_games=5, min_players=3
+    )
+    atl = profile[(profile["Opponent"] == "ATL")
+                  & (profile["Archetype"] == "RIM_PROTECTOR")].iloc[0]
+    assert atl["Games in window"] == 6
+    assert atl["Players"] == 3
+    assert atl["Baseline opponents"] == 4
+    assert atl["Status"] == "LIMITED LEAGUE BASELINE"
+    assert meta["baseline_opponents_by_archetype"]["RIM_PROTECTOR"] == 4
+
+
+def test_full_league_fixture_meets_baseline_coverage_gate():
+    roster, logs = make_full_league_defense_fixture()
+    profile, meta = build_rolling_archetype_defense_profile(
+        logs, roster, as_of_date="2026-12-01", window_games=6,
+        min_team_games=5, min_players=3
+    )
+    atl = profile[(profile["Opponent"] == "ATL")
+                  & (profile["Archetype"] == "RIM_PROTECTOR")].iloc[0]
+    assert atl["Baseline opponents"] == 30
+    assert atl["Status"] == "SUFFICIENT SAMPLE"
