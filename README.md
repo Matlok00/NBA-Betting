@@ -117,3 +117,7 @@ Build 2.7: projekcje rynku bez sezonowej bazy są jawnie oznaczane jako `RECENT 
 - Projection quality now considers the actual recent-game sample size. Recent-only markets with fewer than five games are marked INSUFFICIENT; season-only markets and small recent samples are separately identified.
 - The number of games behind the recent sample is exposed in each market projection.
 - No sample-size tier is interpreted as a betting probability or a guarantee of accuracy.
+
+
+## Automated checks
+GitHub Actions runs the offline pytest suite on pushes and pull requests (`.github/workflows/tests.yml`). A code change is not considered verified until the workflow reports success; absence of a run or status is not a passing test.
