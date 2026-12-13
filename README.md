@@ -565,3 +565,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Added regression tests for null-like scalar values and mixed team columns.
 - Bumped the team-normalization module guard so Streamlit reloads the corrected implementation after deployment.
 - This is an input-integrity fix; it does not infer a missing team or alter player performance projections.
+
+
+## Build 3.53 — roster normalizer dependency refresh
+- The roster validator imports the shared team-normalization function. After a Streamlit module reload, that imported function could remain an older object even when the shared team module had been updated.
+- The app now refreshes and rebinds the roster validator after the team-normalization module is current.
+- Added regression coverage proving actual and literal null team labels are rejected before roster joins.
+- This closes a module-cache dependency gap; it does not guess missing team identities or alter player statistics.
