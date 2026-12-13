@@ -72,6 +72,6 @@ def test_integer_line_push_is_not_counted_as_binary_over_under_outcome():
     frame = lines_frame().iloc[[0]].copy()
     frame.loc[frame.index[0], "Line"] = 25.0
     detail, metrics, _ = evaluate_historical_line_reliability(forecasts, frame)
-    assert detail.iloc[0]["Observed OVER"] != detail.iloc[0]["Observed OVER"]
+    assert pd.isna(detail.iloc[0]["Observed OVER"])
     assert metrics.iloc[0]["Pushes"] == 1
     assert metrics.iloc[0]["Decisive outcomes"] == 0
