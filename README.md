@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.25
+# NBA EDGE ENGINE — Build 3.26
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -366,3 +366,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Uses per-player-game rates aggregated by opponent-game and archetype, with league-relative factors, sample shrinkage, minimum 5 historical opponent-games and 3 observed players.
 - Attaches recent market factors to projections as separate diagnostic columns only. Primary projection, fair line, model probability, shortlist ranking and historical backtests remain unchanged.
 - Scope is explicit: current slate roster players only, not full-team totals. The window is the last N games present in the fetched sample; missing historical player logs can reduce coverage and must be inspected.
+
+
+## Build 3.26 — Rolling defense baseline coverage gate
+- Adds an explicit count of distinct opponent teams contributing to each archetype's rolling league comparison baseline.
+- A matchup is marked `SUFFICIENT SAMPLE` only with at least five distinct opponent games, three observed players, and eight distinct opponents in the archetype baseline.
+- Separates `INSUFFICIENT MATCHUP SAMPLE` from `LIMITED LEAGUE BASELINE`; limited baseline rows remain visible but must not be interpreted as a verified defensive weakness.
+- Exposes baseline opponent coverage in the Streamlit historical matchup table. Primary projections and shortlist scores remain unchanged.
