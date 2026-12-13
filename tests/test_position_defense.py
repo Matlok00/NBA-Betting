@@ -49,7 +49,7 @@ def test_position_defense_aggregates_team_game_allowed_and_uses_sample_gates():
     den = profile[(profile["Opponent"] == "DEN") & (profile["Position"] == "C")].iloc[0]
     assert den["Team-games"] == 6
     assert den["Players"] == 3
-    assert den["Allowed REB"] == 25.0
+    assert den["Observed REB/player-game"] == 8.333
     assert den["Status"] == "SUFFICIENT SLATE SAMPLE"
     assert meta["covered_rows"] >= 1
 
@@ -71,3 +71,15 @@ def test_attach_position_context_does_not_change_projection_value():
     assert result.iloc[0]["Projection"] == 9.5
     assert result.iloc[0]["Position"] == "C"
     assert result.iloc[0]["REB factor"] > 1
+
+
+def test_position_profile_is_per_player_game_not_partial_roster_team_total():
+    from tests.fixtures.defense_synthetic import make_full_league_defense_fixture
+
+    roster, logs = make_full_league_defense_fixture()
+    profile, meta = build_position_defense_profile(logs, roster, min_team_games=5, min_players=3)
+    atl_center = profile[(profile["Opponent"] == "ATL") & (profile["Position"] == "C")].iloc[0]
+    assert atl_center["Team-games"] == 8
+    assert atl_center["Players"] == 24
+    assert 8 <= atl_center["Observed REB/player-game"] <= 10
+    assert "not full team totals" in meta["sample_scope"]
