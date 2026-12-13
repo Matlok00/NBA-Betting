@@ -76,3 +76,22 @@ def test_attach_recent_defense_is_idempotent_and_does_not_change_projection():
     assert first["Projection"].iloc[0] == 12.5
     assert second["Projection"].iloc[0] == 12.5
     assert first["Recent Archetype REB factor"].iloc[0] == second["Recent Archetype REB factor"].iloc[0]
+
+
+def test_attach_recent_defense_reuses_existing_archetype_column():
+    roster, logs = make_full_league_defense_fixture()
+    profile, _ = build_rolling_archetype_defense_profile(
+        logs, roster, as_of_date="2026-12-01", window_games=6,
+        min_team_games=5, min_players=3
+    )
+    target = pd.DataFrame([{
+        "Player ID": "000402", "Opponent": "ATL",
+        "Archetype": "RIM_PROTECTOR", "Projection": 12.5
+    }])
+    attached = attach_rolling_archetype_defense_context(
+        target, roster.assign(Archetype="RIM_PROTECTOR"), profile
+    )
+    assert "Archetype" in attached.columns
+    assert "Archetype_x" not in attached.columns
+    assert "Archetype_y" not in attached.columns
+    assert attached["Recent archetype defense status"].iloc[0] == "SUFFICIENT SAMPLE"
