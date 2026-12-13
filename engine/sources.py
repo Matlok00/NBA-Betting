@@ -286,8 +286,11 @@ def _parse_espn_rotation_gamelog(payload, player_id, player_name, team_abbr):
 
     aliases = {"MIN": "MIN", "MINUTES": "MIN", "PTS": "PTS", "POINTS": "PTS",
                "REB": "REB", "REBOUNDS": "REB", "AST": "AST", "ASSISTS": "AST",
-               "STL": "STL", "BLK": "BLK", "FG": "FG", "3PT": "3PT", "3P": "3PT",
-               "FT": "FT", "GS": "GS", "STARTS": "GS"}
+               "STL": "STL", "STEALS": "STL", "BLK": "BLK", "BLOCKS": "BLK",
+               "FG": "FG", "FIELD GOALS": "FG", "3PT": "3PT", "3P": "3PT",
+               "3PM": "FG3M", "3PA": "FG3A", "FGM": "FGM", "FGA": "FGA",
+               "FT": "FT", "FTM": "FTM", "FTA": "FTA",
+               "GS": "GS", "STARTS": "GS"}
     rows = []
     for event_id, event, raw_stats in event_rows:
         if not event_id or not isinstance(raw_stats, (list, tuple)) or not raw_stats:
@@ -308,8 +311,9 @@ def _parse_espn_rotation_gamelog(payload, player_id, player_name, team_abbr):
                         values["MIN"] = float(minute_text.replace(",", ""))
                 elif key in ("FG", "3PT", "FT"):
                     made, attempted = str(raw).split("-", 1)
-                    values[key + "M"] = float(made)
-                    values[key + "A"] = float(attempted)
+                    prefix = {"FG": "FG", "3PT": "FG3", "FT": "FT"}[key]
+                    values[prefix + "M"] = float(made)
+                    values[prefix + "A"] = float(attempted)
                 elif key:
                     values[key] = float(str(raw).replace(",", ""))
             except (TypeError, ValueError):
@@ -325,6 +329,10 @@ def _parse_espn_rotation_gamelog(payload, player_id, player_name, team_abbr):
             "OPPONENT": opponent.get("abbreviation") or opponent.get("displayName") or "",
             "MIN": values.get("MIN"),
             "PTS": values.get("PTS"), "REB": values.get("REB"), "AST": values.get("AST"),
+            "STL": values.get("STL"), "BLK": values.get("BLK"),
+            "FGM": values.get("FGM"), "FGA": values.get("FGA"),
+            "FG3M": values.get("FG3M"), "FG3A": values.get("FG3A"),
+            "FTM": values.get("FTM"), "FTA": values.get("FTA"),
             "GS": values.get("GS"),
         })
     return rows
