@@ -6,6 +6,8 @@ and odds it cannot claim edge or recommend an OVER/UNDER wager.
 import math
 import pandas as pd
 
+RANKING_ENGINE_VERSION = 2
+
 BASE_MARKETS = {"PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK"}
 
 
@@ -17,6 +19,20 @@ def _number(value, default=None):
         return default
 
 
+def _eligible(value):
+    """Parse eligibility conservatively; non-empty strings like 'False' are not truthy."""
+    if value is True:
+        return True
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return math.isfinite(float(value)) and float(value) == 1.0
+    return str(value).strip().lower() in {"true", "1"}
+
+
+def _identity(value):
+    text = str(value).strip()
+    return text if text.lower() not in {"", "nan", "none", "null", "<na>", "nat"} else ""
+
+
 def build_candidate_shortlist(projections, limit=10, max_per_player=2):
     if projections is None or projections.empty:
         return pd.DataFrame()
@@ -24,9 +40,21 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
     if not required.issubset(projections.columns):
         return pd.DataFrame()
     frame = projections.copy()
+    frame["_eligible_validated"] = frame["Eligible"].map(_eligible)
+    frame["_player_validated"] = frame["Player"].map(_identity)
+    frame["_team_validated"] = frame["Team"].map(_identity)
+    frame["_opponent_validated"] = frame["Opponent"].map(_identity)
+    frame["_market_validated"] = frame["Market"].map(lambda value: str(value).strip().upper())
+    frame["_projection_validated"] = pd.to_numeric(frame["Projection"], errors="coerce")
     frame = frame[
-        frame["Eligible"].fillna(False).astype(bool)
-        & frame["Market"].astype(str).isin(BASE_MARKETS)
+        frame["_eligible_validated"]
+        & frame["_player_validated"].ne("")
+        & frame["_team_validated"].ne("")
+        & frame["_opponent_validated"].ne("")
+        & frame["_market_validated"].isin(BASE_MARKETS)
+        & frame["_projection_validated"].map(
+            lambda value: pd.notna(value) and math.isfinite(float(value)) and float(value) >= 0
+        )
     ].copy()
     if frame.empty:
         return pd.DataFrame()
@@ -118,14 +146,14 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
             )
         sd = _number(row.get("Estimated SD"))
         rows.append({
-            "Player": str(row["Player"]), "Team": str(row["Team"]),
-            "Opponent": str(row["Opponent"]), "Market": str(row["Market"]),
+            "Player": row["_player_validated"], "Team": row["_team_validated"],
+            "Opponent": row["_opponent_validated"], "Market": row["_market_validated"],
             "Eligible": bool(row.get("Eligible", False)),
             "Availability status": str(row.get("Availability", "NO DATA")),
             "Minutes confidence": minute_text or "NO DATA",
             "Projection quality": quality_text or "NO DATA",
             "Direction signal": direction,
-            "Projection": _number(row.get("Projection")),
+            "Projection": float(row["_projection_validated"]),
             "Model reference line": _number(row.get("Fair line")),
             "Estimated SD": sd,
             "Minutes": _number(row.get("Projected minutes")),
