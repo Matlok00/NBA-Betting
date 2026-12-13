@@ -433,8 +433,10 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 projection_quality = "SEASON ONLY — NO RECENT FORM"
             elif recent_sample < 5:
                 projection_quality = "PARTIAL — SMALL RECENT SAMPLE"
-            elif pace_status == "NO DATA" or matchup_status != "APPLIED":
-                projection_quality = "PARTIAL — PACE/MATCHUP DATA MISSING"
+            elif pace_status == "NO DATA":
+                projection_quality = "PARTIAL — PACE DATA MISSING"
+            elif matchup_status != "APPLIED":
+                projection_quality = "PARTIAL — MARKET MATCHUP DATA MISSING"
             elif opportunity_info["Tracking blend weight %"] > 0:
                 projection_quality = "CONTEXTUAL — PLAYER TRACKING APPLIED"
             else:
