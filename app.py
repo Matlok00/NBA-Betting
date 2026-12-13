@@ -13,7 +13,7 @@ import importlib
 # functions directly. This avoids stale function references after Streamlit
 # reruns/redeploys and keeps all providers on the same canonical team rules.
 import engine.teams as teams_module
-if getattr(teams_module, "TEAM_NORMALIZATION_VERSION", 0) < 3:
+if getattr(teams_module, "TEAM_NORMALIZATION_VERSION", 0) < 4:
     importlib.reload(teams_module)
 
 import engine.minutes as minutes_module
@@ -101,6 +101,7 @@ ESPN_TEAM_IDS = teams_module.ESPN_TEAM_IDS
 TEAM_ABBR_BY_ESPN_ID = teams_module.TEAM_ABBR_BY_ESPN_ID
 canonical_team_abbr = teams_module.canonical_team_abbr
 canonicalize_team_column = teams_module.canonicalize_team_column
+teams_with_metric = teams_module.teams_with_metric
 
 # data_quality imported canonical_team_abbr before teams_module was refreshed above.
 # Reload and rebind it after the provider's canonical normalizer is current.
@@ -361,7 +362,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.54 • Shared Team Module Load Order")
+st.caption("Build 3.55 • Team Metric Coverage Validation")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -605,9 +606,14 @@ if games:
                                              "received": 0, "timed_out": 0,
                                              "team_metrics": [], "opponent_metrics": [], "team_rate_metrics": [], "errors": [],
                                              "pbpstats": {"status": "NOT NEEDED", "errors": []}}
+                        expected_team_set = set(expected_teams)
+                        initial_pace_covered = teams_with_metric(team_stats, "PACE")
+                        initial_defense_covered = teams_with_metric(opponent_stats, "OPP_PTS")
+                        # Row count is not metric coverage: a full 30-row table can still
+                        # contain null PACE/OPP_PTS cells for one or more slate teams.
                         team_context_incomplete = (
-                            len(team_stats) < len(expected_teams)
-                            or len(opponent_stats) < len(expected_teams)
+                            not expected_team_set.issubset(initial_pace_covered)
+                            or not expected_team_set.issubset(initial_defense_covered)
                         )
                         if team_context_incomplete:
                             team_records = []
@@ -643,14 +649,8 @@ if games:
                         # not guessed team averages, and fills only cells missing upstream.
                         team_stats = canonicalize_team_column(team_stats)
                         opponent_stats = canonicalize_team_column(opponent_stats)
-                        pace_covered = set(
-                            team_stats.loc[pd.to_numeric(team_stats.get("PACE", pd.Series(dtype=float)), errors="coerce").notna(),
-                                           "TEAM_ABBREVIATION"].astype(str)
-                        ) if not team_stats.empty and "TEAM_ABBREVIATION" in team_stats.columns else set()
-                        defense_covered = set(
-                            opponent_stats.loc[pd.to_numeric(opponent_stats.get("OPP_PTS", pd.Series(dtype=float)), errors="coerce").notna(),
-                                               "TEAM_ABBREVIATION"].astype(str)
-                        ) if not opponent_stats.empty and "TEAM_ABBREVIATION" in opponent_stats.columns else set()
+                        pace_covered = teams_with_metric(team_stats, "PACE")
+                        defense_covered = teams_with_metric(opponent_stats, "OPP_PTS")
                         missing_context_teams = set(expected_teams) - (pace_covered & defense_covered)
                         pbp_meta = {"status": "NOT NEEDED", "requested": len(expected_teams),
                                     "received": 0, "team_pace_received": 0,
@@ -727,14 +727,8 @@ if games:
                             if not opponent_stats.empty and col in opponent_stats.columns else 0
                             for col in market_defense_columns
                         }
-                        final_pace_covered = set(
-                            team_stats.loc[pd.to_numeric(team_stats.get("PACE", pd.Series(dtype=float)), errors="coerce").notna(),
-                                           "TEAM_ABBREVIATION"].astype(str)
-                        ) if not team_stats.empty and "TEAM_ABBREVIATION" in team_stats.columns else set()
-                        final_defense_covered = set(
-                            opponent_stats.loc[pd.to_numeric(opponent_stats.get("OPP_PTS", pd.Series(dtype=float)), errors="coerce").notna(),
-                                               "TEAM_ABBREVIATION"].astype(str)
-                        ) if not opponent_stats.empty and "TEAM_ABBREVIATION" in opponent_stats.columns else set()
+                        final_pace_covered = teams_with_metric(team_stats, "PACE")
+                        final_defense_covered = teams_with_metric(opponent_stats, "OPP_PTS")
                         team_context_meta["final_pace_coverage"] = len(final_pace_covered)
                         team_context_meta["final_defense_coverage"] = len(final_defense_covered)
                         team_context_meta["final_missing_pace"] = sorted(set(expected_teams) - final_pace_covered)
