@@ -13,7 +13,8 @@ if (not hasattr(source_module, "fetch_espn_player_recent_form")
     importlib.reload(source_module)
 from engine.budget import run_within_budget
 from engine.data_quality import validate_player_roster
-from engine.injuries import apply_availability, fetch_espn_injuries
+from engine.injuries import apply_availability, fetch_espn_injuries, reconcile_injury_sources
+from engine.official_injuries import fetch_official_injury_report
 from engine.players import match_recent_to_espn
 from engine.rotation import estimate_rotation_adjustments
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
@@ -425,10 +426,30 @@ if games:
 
                         # Current availability is fetched before projection so only confirmed OUT
                         # teammates can trigger a historical rotation scenario.
-                        with st.spinner("Sprawdzam kontuzje (ESPN)..."):
-                            injuries, injury_meta = fetch_injuries_cached()
-                        injury_meta = dict(injury_meta)
-                        injury_meta["game_date"] = game_date.isoformat()
+                        with st.spinner("Weryfikuję kontuzje w ESPN i oficjalnym raporcie NBA..."):
+                            espn_injuries, espn_injury_meta = fetch_injuries_cached()
+                            official_injuries, official_injury_meta = fetch_official_injuries_cached()
+                        injuries = reconcile_injury_sources(espn_injuries, official_injuries)
+                        espn_ok = espn_injury_meta.get("status") == "OK"
+                        official_ok = official_injury_meta.get("status") == "OK"
+                        injury_available = espn_ok or official_ok
+                        injury_meta = {
+                            "status": ("DUAL SOURCE" if espn_ok and official_ok
+                                       else "PARTIALLY VERIFIED" if injury_available else "UNAVAILABLE"),
+                            "feed_available": injury_available,
+                            "espn_status": espn_injury_meta.get("status", "UNAVAILABLE"),
+                            "official_status": official_injury_meta.get("status", "UNAVAILABLE"),
+                            "official_url": official_injury_meta.get("url", ""),
+                            "official_discovery": official_injury_meta.get("discovery", ""),
+                            "fetched_at": espn_injury_meta.get("fetched_at", ""),
+                            "official_fetched_at": official_injury_meta.get("fetched_at", ""),
+                            "rows": len(injuries),
+                            "error": " | ".join(x for x in [
+                                espn_injury_meta.get("error", ""),
+                                official_injury_meta.get("error", "")
+                            ] if x),
+                            "game_date": game_date.isoformat(),
+                        }
                         st.session_state.injury_meta = injury_meta
 
                         rotation_adjustments, rotation_meta = {}, {
@@ -437,7 +458,7 @@ if games:
                             "adjusted_players": 0, "out_players": 0,
                             "method": "Rotation history is fetched only when a current OUT teammate is confirmed.",
                         }
-                        if injury_meta.get("status") == "OK" and not injuries.empty and not players.empty:
+                        if injury_meta.get("feed_available") and not injuries.empty and not players.empty:
                             roster_teams = set(players["TEAM_ABBREVIATION"].astype(str).str.upper())
                             out_teams = set(injuries.loc[
                                 injuries["STATUS"].astype(str).str.upper() == "OUT",
@@ -465,8 +486,8 @@ if games:
                                 rotation_meta["fetch"] = rotation_fetch_meta
                             elif out_teams:
                                 rotation_meta["status"] = "ROTATION SOURCE UNAVAILABLE"
-                        if injury_meta.get("status") != "OK":
-                            rotation_meta["status"] = "NO DATA — INJURY FEED UNAVAILABLE"
+                        if not injury_meta.get("feed_available"):
+                            rotation_meta["status"] = "NO DATA — INJURY FEEDS UNAVAILABLE"
                         st.session_state.rotation_meta = rotation_meta
 
                         result=build_player_projections(
@@ -478,7 +499,7 @@ if games:
 
                         # Availability gate: injury statuses and historical rotation evidence stay separate.
                         result = apply_availability(result, injuries, players=players,
-                                                    feed_ok=injury_meta.get("status") == "OK")
+                                                    feed_ok=injury_meta.get("feed_available", False))
 
                         st.session_state.recent5_count = len(recent5)
                         st.session_state.recent10_count = len(recent10)
@@ -522,16 +543,23 @@ if not projections.empty:
     elif recent10_n == 0 or recent5_n == 0:
         st.info(f"Forma częściowo dostępna: L5={recent5_n} zawodników, L10={recent10_n} zawodników. "
                 "Brakujący zakres nie jest uzupełniany fikcyjnymi wartościami.")
-    if inj_meta.get("status") != "OK":
-        st.error("Feed kontuzji ESPN jest niedostępny — status dostępności zawodników jest NIEZNANY (NO DATA). "
-                 "Nie traktuj żadnej rekomendacji jako potwierdzonej, dopóki nie sprawdzisz oficjalnego injury reportu NBA. "
+    if not inj_meta.get("feed_available"):
+        st.error("Nie udało się pobrać ani ESPN injuries feed, ani oficjalnego raportu NBA. Statusy dostępności są NIEZNANE (NO DATA). "
                  + (("Szczegóły: " + inj_meta["error"]) if inj_meta.get("error") else ""))
     else:
         today_pl = datetime.now(ZoneInfo("Europe/Warsaw")).date().isoformat()
-        stale_note = (" Wybrana data różni się od dzisiejszej — feed pokazuje bieżący stan, więc statusy mogą być nieaktualne dla tego dnia."
+        stale_note = (" Wybrana data różni się od dzisiejszej — źródła pokazują bieżący stan i mogą nie odpowiadać wybranemu dniowi."
                       if inj_meta.get("game_date") != today_pl else "")
-        st.caption("Kontuzje: ESPN injuries feed (jedno źródło — PARTIALLY VERIFIED), pobrano "
-                   + str(inj_meta.get("fetched_at", "?")) + " UTC." + stale_note)
+        st.caption(
+            "Kontuzje: ESPN=" + str(inj_meta.get("espn_status", "NO DATA"))
+            + " · NBA Official=" + str(inj_meta.get("official_status", "NO DATA"))
+            + " · status łączny=" + str(inj_meta.get("status", "NO DATA"))
+            + " · rekordy=" + str(inj_meta.get("rows", 0)) + stale_note
+        )
+        if inj_meta.get("official_url"):
+            st.markdown("[Otwórz pobrany oficjalny raport NBA](" + inj_meta["official_url"] + ")")
+        if inj_meta.get("status") != "DUAL SOURCE":
+            st.warning("Dostępne jest tylko jedno źródło statusów kontuzji. Dane mają status PARTIALLY VERIFIED; sprawdź oficjalny raport przed wyborem typu.")
     dq = st.session_state.get("data_quality", {})
     with st.expander("Kontrola jakości pobranych danych", expanded=False):
         if dq:
@@ -760,7 +788,7 @@ _diag_lines = [
     "ESPN fallback użyty: " + str(_diag_fallback.get("used", False)) + " | pobrano: " + str(_diag_fallback.get("received", 0)) + "/" + str(_diag_fallback.get("requested", 0)) + " | timeout: " + str(_diag_fallback.get("timed_out", 0)),
     "Drużyny z danymi tempa: " + str(st.session_state.get("team_stats_count", 0)),
     "Drużyny z danymi obrony: " + str(st.session_state.get("opponent_stats_count", 0)),
-    "Status kontuzji: " + str(_diag_injury.get("status", "NO DATA")) + " | rekordy: " + str(_diag_injury.get("rows", 0)),
+    "Status kontuzji: " + str(_diag_injury.get("status", "NO DATA")) + " | ESPN: " + str(_diag_injury.get("espn_status", "NO DATA")) + " | NBA Official: " + str(_diag_injury.get("official_status", "NO DATA")) + " | rekordy: " + str(_diag_injury.get("rows", 0)),
     "Rotacja historyczna: " + str(_diag_rotation.get("status", "NO DATA")) + " | team-games: " + str(_diag_rotation.get("team_games", 0)) + " | player-games: " + str(_diag_rotation.get("history_rows", 0)) + " | skorygowani: " + str(_diag_rotation.get("adjusted_players", 0)),
     "Czasówki źródeł: " + (str(_diag_timing) if _diag_timing else "NO DATA"),
     "Liczba projekcji: " + str(len(_diag_proj)),
