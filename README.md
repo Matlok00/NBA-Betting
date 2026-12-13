@@ -259,3 +259,11 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - The candidate shortlist now displays historical defender, sample minutes/possessions, observed matchup shooting, Synergy play-type factor and exact play-type coverage.
 - Diagnostics report matchup rows, source status, player matching coverage, Synergy status and the number of PTS projections adjusted.
 - Offline tests cover endpoint parameter mapping, partial-source failures, direct defender sample gates, play-type weighted PPP, conservative adjustment, composite recalculation and app integration.
+
+
+## Build 3.14 — ESPN team-context schema hardening
+- Expanded the ESPN team-stat parser to recognise documented camelCase and snake_case per-game fields, including pace factor and defensive efficiency.
+- The parser still rejects generic season totals and generic display values; only explicitly per-game/average values can populate team context.
+- A successful HTTP response with an unrecognised schema is now reported as a schema error with observed metric labels, rather than silently appearing as zero received teams.
+- The diagnostic report includes ESPN Team Context parsing errors so the live response can be diagnosed precisely.
+- This build does not claim that ESPN currently provides all required pace/defensive fields. Live coverage must be confirmed from the next Streamlit diagnostic report.
