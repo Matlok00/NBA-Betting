@@ -40,7 +40,7 @@ from engine.model import calculate_edges
 from engine.backtest import walk_forward_backtest, apply_empirical_volatility
 from engine.probability_validation import evaluate_probability_reliability
 import engine.market_history as market_history_module
-if getattr(market_history_module, "MARKET_HISTORY_VERSION", 0) < 1:
+if getattr(market_history_module, "MARKET_HISTORY_VERSION", 0) < 2:
     importlib.reload(market_history_module)
 evaluate_historical_line_reliability = market_history_module.evaluate_historical_line_reliability
 from engine.line_state import line_input_signature
@@ -330,7 +330,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.37 • Historical Bookmaker Line Validation")
+st.caption("Build 3.38 • Two-Sided Odds Integrity")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -1793,7 +1793,7 @@ else:
             st.dataframe(probability_metrics_frame.round(3), use_container_width=True, hide_index=True)
             st.caption("Brier, log loss i ECE oceniają kształt rozkładu na progach wyznaczonych z projekcji i SD, bez użycia wyniku meczu do wyboru linii. To diagnostyka OOS, a NIE kalibracja na historycznych liniach Betclic ani podstawa do zatwierdzenia typu.")
         st.markdown("**Walidacja na rzeczywistych historycznych liniach bukmacherskich**")
-        st.caption("CSV musi zawierać PLAYER_ID, EVENT_ID, GAME_START_UTC, CAPTURED_AT_UTC, Market, Line, Odds i Bookmaker. CAPTURED_AT_UTC musi być wcześniejszy niż rozpoczęcie meczu. Przy wielu snapshotach silnik wybiera ostatni kurs przedmeczowy dla danego bukmachera i rynku.")
+        st.caption("CSV musi zawierać PLAYER_ID, EVENT_ID, GAME_START_UTC, CAPTURED_AT_UTC, Market, Line, OverOdds, UnderOdds i Bookmaker. CAPTURED_AT_UTC musi być wcześniejszy niż rozpoczęcie meczu. Przy wielu snapshotach silnik wybiera ostatni kurs przedmeczowy dla danego bukmachera i rynku.")
         historical_lines_file = st.file_uploader(
             "Importuj archiwum linii przedmeczowych CSV",
             type=["csv"], key="historical_bookmaker_lines_csv"
