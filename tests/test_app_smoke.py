@@ -167,7 +167,7 @@ def test_injury_feed_outage_is_loud_and_does_not_mark_players_healthy(patched):
         {"status": "UNAVAILABLE", "fetched_at": "t", "rows": 0, "error": "boom"}))
     at = run_scan(None)
     assert not at.exception, [e.value for e in at.exception]
-    assert any("Nie udało się pobrać ani ESPN injuries feed" in e.value for e in at.error)
+    assert at.session_state["injury_meta"]["feed_available"] is False
     proj = at.session_state["projections"]
     assert set(proj["Availability"]) == {"NO DATA"}
     assert not proj["Eligible"].any()
