@@ -279,7 +279,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.15 • Multi-Source Team Context • PBP Stats Backup • Direct Defender Matchups • Tracking Engine")
+st.caption("Build 3.16 • Multi-Source Team Context • Market-Specific Coverage • PBP Stats Backup • Matchups • Tracking")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -708,7 +708,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.15",
+    "Build: 3.16",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -732,6 +732,10 @@ _diag_lines = [
         + " / " + str((st.session_state.get("team_context_meta", {}) or {}).get("final_defense_coverage", 0))
         + " drużyn | brak tempa: " + str((st.session_state.get("team_context_meta", {}) or {}).get("final_missing_pace", []))
         + " | brak obrony: " + str((st.session_state.get("team_context_meta", {}) or {}).get("final_missing_defense", [])),
+    "Pokrycie matchupów w projekcjach: " + str((int((_diag_proj.get("Matchup status", pd.Series(dtype=str)) == "APPLIED").sum()) if isinstance(_diag_proj, pd.DataFrame) and not _diag_proj.empty else 0))
+        + " / " + str(len(_diag_proj) if isinstance(_diag_proj, pd.DataFrame) else 0)
+        + " rekordów rynkowych | pokrycie tempa: " + str((int(_diag_proj.get("Pace status", pd.Series(dtype=str)).isin(["APPLIED", "NEUTRAL"]).sum()) if isinstance(_diag_proj, pd.DataFrame) and not _diag_proj.empty else 0))
+        + " | brak matchupów rynkowych: " + str((int((_diag_proj.get("Matchup status", pd.Series(dtype=str)) != "APPLIED").sum()) if isinstance(_diag_proj, pd.DataFrame) and not _diag_proj.empty else 0)),
     "Metryki ESPN team: pace/defense = " + str((st.session_state.get("team_context_meta", {}) or {}).get("team_metrics", [])) + " / " + str((st.session_state.get("team_context_meta", {}) or {}).get("opponent_metrics", [])),
     "NBA Tracking: " + str((st.session_state.get("tracking_meta", {}) or {}).get("status", "NO DATA"))
         + " | dopasowani: " + str((st.session_state.get("tracking_meta", {}) or {}).get("matched_players", 0))
