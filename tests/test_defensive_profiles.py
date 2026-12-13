@@ -90,3 +90,29 @@ def test_archetype_profile_is_per_player_game_not_false_team_total():
     atl = profile[(profile["Opponent"] == "ATL")
                   & (profile["Archetype"] == "RIM_PROTECTOR")].iloc[0]
     assert 8 <= atl["Observed REB/player-game"] <= 12
+
+
+def test_archetype_context_attaches_explainable_factors_without_changing_projection():
+    from engine.defensive_profiles import attach_archetype_defense_context
+
+    roster, logs = make_full_league_defense_fixture()
+    role_map = build_player_archetype_map(logs, as_of_date="2026-12-01")
+    roster = roster.merge(role_map, on="PLAYER_ID", how="left", validate="one_to_one")
+    profile, _ = build_archetype_defense_profile(logs, roster, as_of_date="2026-12-01")
+    player_id = "290400"  # WAS rim-protector vs ATL in the synthetic corpus
+    projections = pd.DataFrame([{
+        "Player ID": player_id, "Opponent": "ATL", "Market": "REB", "Projection": 9.5
+    }])
+    first = attach_archetype_defense_context(projections, roster, profile)
+    second = attach_archetype_defense_context(first, roster, profile)
+    assert first.iloc[0]["Archetype"] == "RIM_PROTECTOR"
+    assert first.iloc[0]["REB factor"] > 1.15
+    assert first.iloc[0]["Projection"] == 9.5
+    assert second.iloc[0]["Projection"] == 9.5
+    assert second.iloc[0]["REB factor"] == first.iloc[0]["REB factor"]
+
+
+def test_archetype_classifier_fallback_is_explicit_two_way_wing():
+    stats = {"AST": 2, "FGA": 10, "FG3A": 2, "FTA": 2,
+             "REB": 5, "BLK": .5, "GP": 20}
+    assert classify_archetype(stats) == "TWO_WAY_WING"
