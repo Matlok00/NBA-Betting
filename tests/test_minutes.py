@@ -65,3 +65,13 @@ def test_all_invalid_minute_sources_produce_no_projection():
     assert result["projected_minutes"] is None
     assert result["confidence"] == "NO DATA"
     assert "INVALID MINUTES IGNORED" in result["input_quality"]
+
+
+def test_invalid_recent_window_does_not_inflate_recent_blend_weight():
+    result = project_minutes(
+        season_minutes=30.0, recent10_minutes=35.0, recent5_minutes=-4.0,
+        season_games=20, recent10_games=10, recent5_games=5
+    )
+    assert result["recent_weight_pct"] == 30.0
+    assert result["projected_minutes"] == 31.5
+    assert "L5" in result["input_quality"]
