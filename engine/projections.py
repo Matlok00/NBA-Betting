@@ -152,14 +152,18 @@ def _tracking_opportunity_projection(tracking_row, market, projected_minutes):
     if market == "AST":
         opportunities = num(tracking_row, "POTENTIAL_AST")
         actual = num(tracking_row, "AST")
-        minutes = num(tracking_row, "TRACKING_MIN_PASSING") or num(tracking_row, "MIN")
-        games = num(tracking_row, "TRACKING_GP_PASSING") or num(tracking_row, "GP")
+        minutes = (num(tracking_row, "TRACKING_MIN_PASSING")
+                   or num(tracking_row, "TRACKING_MIN") or num(tracking_row, "MIN"))
+        games = (num(tracking_row, "TRACKING_GP_PASSING")
+                 or num(tracking_row, "TRACKING_GP") or num(tracking_row, "GP"))
         label = "POTENTIAL ASSISTS"
     elif market == "REB":
         opportunities = num(tracking_row, "REB_CHANCES")
         actual = num(tracking_row, "REB")
-        minutes = num(tracking_row, "TRACKING_MIN_REBOUNDING") or num(tracking_row, "TRACKING_MIN")
-        games = num(tracking_row, "TRACKING_GP_REBOUNDING") or num(tracking_row, "TRACKING_GP")
+        minutes = (num(tracking_row, "TRACKING_MIN_REBOUNDING")
+                   or num(tracking_row, "TRACKING_MIN") or num(tracking_row, "MIN"))
+        games = (num(tracking_row, "TRACKING_GP_REBOUNDING")
+                 or num(tracking_row, "TRACKING_GP") or num(tracking_row, "GP"))
         if minutes is None:
             minutes = num(tracking_row, "MIN")
         if games is None:
