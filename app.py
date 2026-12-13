@@ -330,7 +330,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.40 • Robust Chronological Calibration Gates")
+st.caption("Build 3.41 • Row-Level Line Validation")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -1612,12 +1612,12 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                 st.session_state.pop("bulk_edge_signature", None)
                 st.info("Wykryto zmianę linii, kursu, strony, kolejki lub potwierdzenia. Poprzednie porównanie zostało unieważnione — uruchom je ponownie.")
             if st.button("PORÓWNAJ WSZYSTKIE WPROWADZONE LINIE", use_container_width=True):
-                valid_rows = edited_candidates[edited_candidates["Side"].isin(["OVER", "UNDER"])].dropna(subset=["Bookmaker line", "Odds", "Estimated SD"])
+                valid_rows = edited_candidates[edited_candidates["Side"].isin(["OVER", "UNDER"])]
                 if valid_rows.empty:
                     st.session_state.pop("bulk_edge_results", None)
                     st.session_state.pop("bulk_pick_results", None)
                     st.session_state.pop("bulk_edge_signature", None)
-                    st.warning("Wybierz OVER/UNDER oraz wprowadź rzeczywistą linię i kurs dla co najmniej jednego kandydata.")
+                    st.warning("Wybierz OVER/UNDER dla co najmniej jednego kandydata. Niekompletne wiersze zostaną pokazane jako INVALID zamiast zniknąć.")
                 else:
                     bulk_input = pd.DataFrame([{
                         "Player": row["Player"], "Team": row["Team"], "Opponent": row["Opponent"],
@@ -1651,7 +1651,7 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                     classified_results[["Player", "Team", "Opponent", "Market", "Side", "Line",
                                         "Odds", "Projection", "Model probability", "Fair odds",
                                         "Edge (pp)", "EV / 1u", "Push probability",
-                                        "Pick decision", "Pick blockers",
+                                        "Calculation status", "Pick decision", "Pick blockers",
                                         "Probability status"]].round(3),
                     use_container_width=True, hide_index=True
                 )
