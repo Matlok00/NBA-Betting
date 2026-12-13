@@ -142,3 +142,47 @@ def test_pbpstats_opponent_totals_keeps_verified_pace_fallback_when_games_missin
     assert bos["OPP_REB"] == pytest.approx(45.0)
     assert bos["OPPONENT_STATS_DENOMINATOR"] == "OffPoss × verified PACE"
     assert meta["teams_with_possession_fallback"] == 1
+
+
+
+def test_pbpstats_team_context_outage_is_not_cached(monkeypatch):
+    import requests
+    from engine import pbpstats_context
+
+    calls = {"count": 0}
+
+    def fail(*args, **kwargs):
+        calls["count"] += 1
+        raise requests.exceptions.ReadTimeout("temporary outage")
+
+    monkeypatch.setattr(pbpstats_context.requests, "get", fail)
+    for _ in range(2):
+        team, opponent, meta = pbpstats_context.fetch_pbpstats_team_context(
+            "2099-retry-test", ["BOS"], timeout_seconds=3
+        )
+        assert team.empty and opponent.empty
+        assert meta["status"] == "UNAVAILABLE"
+        assert meta["retryable"] is True
+    assert calls["count"] == 4  # Team + Opponent request retried on both invocations.
+
+
+def test_pbpstats_opponent_totals_outage_is_not_cached(monkeypatch):
+    import requests
+    import pandas as pd
+    from engine import pbpstats_context
+
+    calls = {"count": 0}
+
+    def fail(*args, **kwargs):
+        calls["count"] += 1
+        raise requests.exceptions.ReadTimeout("temporary outage")
+
+    monkeypatch.setattr(pbpstats_context.requests, "get", fail)
+    for _ in range(2):
+        frame, meta = pbpstats_context.fetch_pbpstats_opponent_totals(
+            "2099-retry-test", pd.DataFrame(), ["BOS"], timeout_seconds=3
+        )
+        assert frame.empty
+        assert meta["status"] == "UNAVAILABLE"
+        assert meta["retryable"] is True
+    assert calls["count"] == 2
