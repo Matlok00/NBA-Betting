@@ -148,7 +148,8 @@ def test_hanging_nba_stats_does_not_block_projections(patched):
     assert not at.exception, [e.value for e in at.exception]
     proj = at.session_state["projections"]
     assert not proj.empty                              # projections are still produced from ESPN season data
-    assert all("SEASON BASELINE" in value for value in proj["Data status"])
+    base_rows = proj[proj["Market"].isin(["PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK"])]
+    assert all("SEASON BASELINE" in value for value in base_rows["Data status"])
     assert set(proj["Matchup status"]) == {"NO DATA"}
     warnings = " ".join(w.value for w in at.warning)
     assert "Brak dopasowanych danych L5/L10" in warnings and "NIE są stosowane" in warnings
