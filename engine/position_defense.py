@@ -46,7 +46,8 @@ def _numeric(frame, columns):
 
 def build_position_defense_profile(game_logs, roster,
                                    min_team_games=MIN_TEAM_GAMES,
-                                   min_players=MIN_PLAYERS):
+                                   min_players=MIN_PLAYERS,
+                                   as_of_date=None):
     """Build opponent × position observed per-player-game rates, not team totals."""
     columns = ["Opponent", "Position", "Team-games", "Player-games", "Players",
                "Status"]
@@ -75,6 +76,19 @@ def build_position_defense_profile(game_logs, roster,
 
     stats = list(MARKETS.values())
     logs = game_logs.copy()
+    if as_of_date is not None:
+        if "GAME_DATE" not in logs.columns:
+            return pd.DataFrame(columns=columns), {
+                "status": "NO DATA", "log_rows": int(len(logs)),
+                "positioned_players": int(positions["PLAYER_ID"].nunique()),
+                "profile_rows": 0, "covered_rows": 0,
+                "as_of_date_exclusive": str(as_of_date),
+                "errors": ["GAME_DATE required for strict as-of filtering."]
+            }
+        dates = pd.to_datetime(logs["GAME_DATE"], errors="coerce", utc=True)
+        cutoff = pd.Timestamp(as_of_date)
+        cutoff = cutoff.tz_localize("UTC") if cutoff.tzinfo is None else cutoff.tz_convert("UTC")
+        logs = logs.loc[dates < cutoff].copy()
     logs["PLAYER_ID"] = logs["PLAYER_ID"].astype(str)
     logs["OPPONENT"] = logs["OPPONENT"].fillna("").map(canonical_team_abbr)
     logs["EVENT_ID"] = logs["EVENT_ID"].astype(str)
@@ -136,6 +150,7 @@ def build_position_defense_profile(game_logs, roster,
         },
         "sample_scope": "Current slate roster players only; per-player-game rates, not full team totals.",
         "position_definition": "Current ESPN roster position applied to historical player logs.",
+        "as_of_date_exclusive": str(as_of_date) if as_of_date is not None else "NOT SET",
         "errors": [],
     }
 
