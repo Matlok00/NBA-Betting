@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.12
+# NBA EDGE ENGINE — Build 3.13
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -30,7 +30,7 @@ This is a functional project foundation, not a fully validated betting model. It
 - The NBA scoreboard live endpoint is current-date oriented. For a different date, the second schedule source is reported unavailable rather than compared incorrectly.
 - Official injury-report parsing is conservative: only structured rows with recognised team/player/status are accepted. If PDF parsing or discovery fails, that source is UNAVAILABLE; ESPN remains separately visible. A player missing from a report is never assumed AVAILABLE.
 - NBA Stats player/team tables currently have one provider; they are not falsely labelled cross-verified.
-- Player passing/rebounding tracking (potential assists, rebound chances) is integrated through NBA Stats when available. Player-vs-defender assignments, PnR coverage, switch/drop data, historical lineup/on-off and game-level tracking backtests remain unavailable.
+- Player passing/rebounding tracking, historical player-vs-defender matchup rows and Synergy team defensive play-type PPP are integrated as optional NBA Stats enrichments. They remain unavailable when the provider blocks access. Upcoming primary-defender assignment, drop/switch classification, lineup/on-off context and game-level historical tracking replay remain unavailable.
 - Betclic/Superbet odds are not automatically retrieved. Use CSV import. Do not scrape accounts or bypass access controls.
 - The normal-distribution probability calculation is an initial approximation, not calibrated per market.
 
@@ -247,3 +247,15 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Forecast rows identify the projection method and explicitly state that historical opponent matchup, injury status/rotation and optical tracking were not reconstructed. The backtest therefore validates the live player-only core, not the complete contextual engine.
 - The shortlist now displays tracking status, sample games and blend weight; supported tracking evidence contributes a capped amount to the shortlist context score and appears in the explanation.
 - Added parity tests comparing historical forecasts against the live projection core on the same prior-game data, plus duplicate-game rejection tests.
+
+
+## Build 3.13 — direct defender matchups and Synergy defensive play types
+- Added `LeagueSeasonMatchups` retrieval for both directions of every selected slate matchup. The adapter resolves NBA team IDs from the static NBA team index and returns offensive-player / defender pairs, matchup minutes, partial possessions and shot outcomes.
+- The app shows each offensive player's highest-minute historical defender only after at least 8 matchup minutes and 10 partial possessions. This is a historical sample, not a prediction that the defender will guard the player in the upcoming game.
+- Added Synergy play-type retrieval for player offense and team defense across pick-and-roll ball handler, pick-and-roll roll man, transition, spot-up and isolation.
+- Player-specific play-type shares are weighted against opponent defensive PPP and a league baseline. The result requires at least three supported play types and minimum player/team possession samples.
+- The resulting points-only factor is shrunk by 80% and capped at ±2%. It is a transparent contextual proxy, not a calibrated causal effect. It does not claim to identify drop, switch, hedge or blitz coverage.
+- The user triggers advanced matchup retrieval separately from the main projection scan, so blocked optional feeds do not prevent basic projections from running.
+- The candidate shortlist now displays historical defender, sample minutes/possessions, observed matchup shooting, Synergy play-type factor and exact play-type coverage.
+- Diagnostics report matchup rows, source status, player matching coverage, Synergy status and the number of PTS projections adjusted.
+- Offline tests cover endpoint parameter mapping, partial-source failures, direct defender sample gates, play-type weighted PPP, conservative adjustment, composite recalculation and app integration.
