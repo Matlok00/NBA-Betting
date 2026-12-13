@@ -56,8 +56,11 @@ def test_sorting_by_expected_value_and_invalid_side():
     result = calculate_edges(df)
     assert result.iloc[0]["EV / 1u"] >= result.iloc[1]["EV / 1u"]
     df.loc[0, "Side"] = "MAYBE"
-    with pytest.raises(ValueError):
-        calculate_edges(df)
+    invalid = calculate_edges(df)
+    row = invalid[invalid["Player"] == "A"].iloc[0]
+    assert row["Calculation status"].startswith("INVALID")
+    assert "nieprawidłowa strona" in row["Calculation status"]
+    assert pd.isna(row["Model probability"])
 
 
 def test_bad_numeric_rows_are_not_replaced_with_zero():
