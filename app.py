@@ -975,6 +975,7 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
             shortlist_columns = ["Player", "Team", "Opponent", "Market", "Direction signal",
                                  "Projection", "Model reference line", "Minutes",
                                  "Minutes confidence", "Matchup factor", "Pace factor",
+                                 "Tracking status", "Tracking sample games", "Tracking blend weight %",
                                  "Context score", "Candidate status", "Why selected"]
             st.dataframe(shortlist[shortlist_columns].round(3), use_container_width=True, hide_index=True)
             st.caption("Ranking wyłapuje korzystne/niekorzystne sygnały matchupowe i jakość minut. Kierunek OVER/UNDER to wyłącznie sygnał matchupowy — bez linii bukmachera nie ma edge ani rekomendacji zakładu.")
