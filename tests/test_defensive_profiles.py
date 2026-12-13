@@ -116,3 +116,16 @@ def test_archetype_classifier_fallback_is_explicit_two_way_wing():
     stats = {"AST": 2, "FGA": 10, "FG3A": 2, "FTA": 2,
              "REB": 5, "BLK": .5, "GP": 20}
     assert classify_archetype(stats) == "TWO_WAY_WING"
+
+
+def test_static_synthetic_csv_corpus_matches_expected_scale():
+    from pathlib import Path
+
+    fixture_dir = Path(__file__).parent / "fixtures"
+    roster = pd.read_csv(fixture_dir / "defense_synthetic_roster.csv")
+    logs = pd.read_csv(fixture_dir / "defense_synthetic_gamelogs.csv")
+    assert roster["TEAM_ABBREVIATION"].nunique() == 30
+    assert roster["PLAYER_ID"].nunique() == 450
+    assert logs["PLAYER_ID"].nunique() == 450
+    assert len(logs) == 3600
+    assert logs["EVENT_ID"].nunique() == 240
