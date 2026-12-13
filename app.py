@@ -37,6 +37,10 @@ from engine.rotation import estimate_rotation_adjustments
 from engine.model import calculate_edges
 from engine.backtest import walk_forward_backtest, apply_empirical_volatility
 from engine.ranking import build_candidate_shortlist
+import engine.pick_engine as pick_engine_module
+if getattr(pick_engine_module, "PICK_ENGINE_VERSION", 0) < 1:
+    importlib.reload(pick_engine_module)
+classify_pick_candidates = pick_engine_module.classify_pick_candidates
 from engine.matchups import (
     summarize_player_defenders, summarize_playtype_matchups, apply_matchup_enrichment,
     match_playtype_players_to_espn
@@ -318,7 +322,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.32 • Opportunity Integrity & Diagnostics")
+st.caption("Build 3.33 • Opportunity Integrity & Diagnostics")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -1557,7 +1561,9 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
             st.dataframe(shortlist[shortlist_columns].round(3), use_container_width=True, hide_index=True)
             st.caption("Ranking wyłapuje korzystne/niekorzystne sygnały matchupowe i jakość minut. Kierunek OVER/UNDER to wyłącznie sygnał matchupowy — bez linii bukmachera nie ma edge ani rekomendacji zakładu.")
             bulk_editor = shortlist[["Player", "Team", "Opponent", "Market", "Projection",
-                                     "Estimated SD", "Volatility status", "Direction signal"]].copy()
+                                     "Estimated SD", "Volatility status", "Minutes confidence",
+                                     "Projection quality", "Eligible", "Availability status",
+                                     "Direction signal"]].copy()
             bulk_editor["Side"] = bulk_editor["Direction signal"].map(
                 lambda value: "UNDER" if str(value).startswith("UNDER") else "OVER"
             )
@@ -1570,12 +1576,18 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                 hide_index=True,
                 num_rows="fixed",
                 disabled=["Player", "Team", "Opponent", "Market", "Projection",
-                          "Estimated SD", "Volatility status", "Direction signal"],
+                          "Estimated SD", "Volatility status", "Minutes confidence",
+                          "Projection quality", "Eligible", "Availability status",
+                          "Direction signal"],
                 column_config={
                     "Side": st.column_config.SelectboxColumn("Strona", options=["OVER", "UNDER"]),
                     "Bookmaker line": st.column_config.NumberColumn("Linia bukmachera", min_value=0.0, step=0.5, format="%.1f"),
                     "Odds": st.column_config.NumberColumn("Kurs dziesiętny", min_value=1.01, step=0.01, format="%.2f"),
                 },
+            )
+            line_confirmation = st.checkbox(
+                "Potwierdzam, że wpisane linie i kursy są aktualne i przepisane z wybranego bukmachera.",
+                key="confirm_bulk_bookmaker_lines"
             )
             if st.button("PORÓWNAJ WSZYSTKIE WPROWADZONE LINIE", use_container_width=True):
                 valid_rows = edited_candidates.dropna(subset=["Bookmaker line", "Odds", "Estimated SD"])
@@ -1588,6 +1600,13 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                         "Line": row["Bookmaker line"], "Odds": row["Odds"],
                         "Projection": row["Projection"], "StdDev": row["Estimated SD"],
                         "Volatility status": row["Volatility status"],
+                        "Minutes confidence": row["Minutes confidence"],
+                        "Projection quality": row["Projection quality"],
+                        "Eligible": bool(row["Eligible"]),
+                        "Availability status": row["Availability status"],
+                        "Injury verification": st.session_state.get("injury_meta", {}).get("status", "NO DATA"),
+                        "Data status": ("VERIFIED — USER CONFIRMED CURRENT BOOKMAKER LINE"
+                                        if line_confirmation else "UNVERIFIED — MANUAL LINE NOT CONFIRMED"),
                     } for _, row in valid_rows.iterrows()])
                     try:
                         bulk_results = calculate_edges(bulk_input)
@@ -1597,13 +1616,17 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
             bulk_results = st.session_state.get("bulk_edge_results", pd.DataFrame())
             if not bulk_results.empty:
                 st.markdown("**Porównanie wprowadzonych linii i kursów**")
+                classified_results = classify_pick_candidates(bulk_results)
+                st.session_state["bulk_pick_results"] = classified_results
                 st.dataframe(
-                    bulk_results[["Player", "Team", "Opponent", "Market", "Side", "Line",
-                                  "Odds", "Projection", "Model probability", "Fair odds",
-                                  "Edge (pp)", "EV / 1u", "Push probability",
-                                  "Probability status"]].round(3),
+                    classified_results[["Player", "Team", "Opponent", "Market", "Side", "Line",
+                                        "Odds", "Projection", "Model probability", "Fair odds",
+                                        "Edge (pp)", "EV / 1u", "Push probability",
+                                        "Pick decision", "Pick blockers",
+                                        "Probability status"]].round(3),
                     use_container_width=True, hide_index=True
                 )
+                st.caption("PICK CANDIDATE oznacza wyłącznie kandydata do ręcznego przeglądu. Brak choć jednego potwierdzonego warunku blokuje typ; dodatnie EV z niekalibrowanego rozkładu nie jest przewagą.")
                 st.download_button(
                     "POBIERZ PORÓWNANIE LINII CSV",
                     data=bulk_results.to_csv(index=False).encode("utf-8-sig"),
