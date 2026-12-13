@@ -64,8 +64,9 @@ def test_bad_numeric_rows_are_not_replaced_with_zero():
     df = pd.DataFrame([{"Player":"A","Team":"AAA","Opponent":"BBB","Market":"PTS",
         "Side":"OVER","Line":"bad","Odds":1.9,"Projection":20,"StdDev":5}])
     result = calculate_edges(df)
-    assert result.empty
-    assert "Model probability" in result.columns
+    assert len(result) == 1
+    assert result.iloc[0]["Calculation status"].startswith("INVALID")
+    assert pd.isna(result.iloc[0]["Model probability"])
 
 
 
@@ -84,3 +85,33 @@ def test_composite_half_point_line_has_no_push():
 def test_unknown_market_is_rejected():
     with pytest.raises(ValueError):
         outcome_probabilities("FG3A", 8, 3, 7.5)
+
+
+
+def test_invalid_bulk_rows_are_retained_with_explicit_reason():
+    df = pd.DataFrame([
+        {"Player": "A", "Team": "AAA", "Opponent": "BBB", "Market": "PTS",
+         "Side": "OVER", "Line": 20.5, "Odds": 1.9, "Projection": 22, "StdDev": 4},
+        {"Player": "B", "Team": "CCC", "Opponent": "DDD", "Market": "REB",
+         "Side": "UNDER", "Line": None, "Odds": 1.8, "Projection": 8, "StdDev": 2},
+        {"Player": "C", "Team": "EEE", "Opponent": "FFF", "Market": "AST",
+         "Side": "OVER", "Line": 5.5, "Odds": 1.0, "Projection": 6, "StdDev": 2},
+    ])
+    result = calculate_edges(df)
+    assert len(result) == 3
+    assert result.iloc[0]["Calculation status"] == "VALID"
+    invalid = result[result["Calculation status"].str.startswith("INVALID")]
+    assert len(invalid) == 2
+    assert invalid["Model probability"].isna().all()
+    assert invalid["Calculation status"].str.contains("Line|kurs").all()
+
+
+def test_invalid_market_and_side_are_row_level_errors():
+    df = pd.DataFrame([{
+        "Player": "A", "Team": "AAA", "Opponent": "BBB", "Market": "FG3A",
+        "Side": "MAYBE", "Line": 5.5, "Odds": 1.9, "Projection": 6, "StdDev": 2,
+    }])
+    result = calculate_edges(df)
+    assert result.iloc[0]["Calculation status"].startswith("INVALID")
+    assert "nieobsługiwany rynek" in result.iloc[0]["Calculation status"]
+    assert "nieprawidłowa strona" in result.iloc[0]["Calculation status"]
