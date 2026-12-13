@@ -47,18 +47,19 @@ def _numeric(frame, columns):
 def build_position_defense_profile(game_logs, roster,
                                    min_team_games=MIN_TEAM_GAMES,
                                    min_players=MIN_PLAYERS):
-    """Build opponent × position allowed stats and same-sample league baselines."""
+    """Build opponent × position observed per-player-game rates, not team totals."""
     columns = ["Opponent", "Position", "Team-games", "Player-games", "Players",
-               "Allowed PTS", "Allowed REB", "Allowed AST", "Allowed 3PM",
-               "Allowed FGA", "Allowed STL", "Allowed BLK",
-               "League PTS", "League REB", "League AST", "League 3PM",
-               "League FGA", "League STL", "League BLK", "Status"]
+               "Status"]
+    for market in MARKETS:
+        columns.extend([f"Observed {market}/player-game",
+                        f"League {market}/player-game", f"{market} factor"])
     if (game_logs is None or game_logs.empty or roster is None or roster.empty
             or not {"PLAYER_ID", "POSITION"}.issubset(roster.columns)
             or not {"PLAYER_ID", "EVENT_ID", "OPPONENT"}.issubset(game_logs.columns)):
         return pd.DataFrame(columns=columns), {
             "status": "NO DATA", "log_rows": 0, "positioned_players": 0,
-            "profile_rows": 0, "covered_rows": 0, "errors": ["Missing logs, roster positions or game identifiers."]
+            "profile_rows": 0, "covered_rows": 0,
+            "errors": ["Missing logs, roster positions or game identifiers."]
         }
 
     positions = roster[["PLAYER_ID", "POSITION"]].copy()
@@ -90,35 +91,31 @@ def build_position_defense_profile(game_logs, roster,
 
     logs = _numeric(logs, stats)
     logs = logs.drop_duplicates(["PLAYER_ID", "EVENT_ID"])
-    # Aggregate all players at a position into one opponent-team/game bucket.
-    keys = ["OPPONENT", "Position", "EVENT_ID"]
-    game_rows = logs.groupby(keys, dropna=False)[stats].sum(min_count=1).reset_index()
-    game_rows["Players"] = logs.groupby(keys)["PLAYER_ID"].nunique().values
-    game_rows["Player-games"] = logs.groupby(keys)["PLAYER_ID"].nunique().values
-
-    league = game_rows.groupby("Position")[stats].mean()
-    league_counts = game_rows.groupby("Position")["EVENT_ID"].nunique()
+    # These are observed stats per sampled player-game, not full position totals:
+    # current-slate rosters do not contain every player who faced the opponent.
+    league = logs.groupby("Position")[stats].mean()
     rows = []
-    for (opponent, position), group in game_rows.groupby(["OPPONENT", "Position"]):
+    for (opponent, position), group in logs.groupby(["OPPONENT", "Position"]):
         team_games = int(group["EVENT_ID"].nunique())
-        player_games = int(group["Player-games"].sum())
-        player_ids = logs.loc[
-            (logs["OPPONENT"] == opponent) & (logs["Position"] == position), "PLAYER_ID"
-        ].nunique()
+        player_games = int(len(group))
+        player_ids = int(group["PLAYER_ID"].nunique())
         row = {
             "Opponent": opponent, "Position": position,
             "Team-games": team_games, "Player-games": player_games,
-            "Players": int(player_ids),
+            "Players": player_ids,
             "Status": "SUFFICIENT SLATE SAMPLE" if team_games >= int(min_team_games)
                       and player_ids >= int(min_players) else "INSUFFICIENT SAMPLE",
         }
         means = group[stats].mean()
         baseline = league.loc[position]
         for market, stat in MARKETS.items():
-            value = means.get(stat)
-            league_value = baseline.get(stat)
-            row[f"Allowed {market}"] = round(float(value), 3) if pd.notna(value) else math.nan
-            row[f"League {market}"] = round(float(league_value), 3) if pd.notna(league_value) else math.nan
+            value, league_value = means.get(stat), baseline.get(stat)
+            row[f"Observed {market}/player-game"] = (
+                round(float(value), 3) if pd.notna(value) else math.nan
+            )
+            row[f"League {market}/player-game"] = (
+                round(float(league_value), 3) if pd.notna(league_value) else math.nan
+            )
             row[f"{market} factor"] = (
                 round(float(value) / float(league_value), 4)
                 if pd.notna(value) and pd.notna(league_value) and float(league_value) > 0
@@ -134,8 +131,10 @@ def build_position_defense_profile(game_logs, roster,
         "positioned_players": int(positions["PLAYER_ID"].nunique()),
         "profile_rows": int(len(profile)), "covered_rows": covered,
         "min_team_games": int(min_team_games), "min_players": int(min_players),
-        "position_games": {str(k): int(v) for k, v in league_counts.to_dict().items()},
-        "sample_scope": "Current slate rosters only; not a full-league position-defense census.",
+        "position_games": {
+            str(k): int(v) for k, v in logs.groupby("Position")["EVENT_ID"].nunique().to_dict().items()
+        },
+        "sample_scope": "Current slate roster players only; per-player-game rates, not full team totals.",
         "position_definition": "Current ESPN roster position applied to historical player logs.",
         "errors": [],
     }
