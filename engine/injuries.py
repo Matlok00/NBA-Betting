@@ -183,6 +183,31 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
     out["Absent teammates"] = absent_text
     out["Absent teammate MPG"] = absent_mpg
 
+    # Rotation context is descriptive, not an automatic allocation of missing minutes.
+    # A recent minutes increase is observable evidence; absent teammate MPG alone is not.
+    rotation_status, observed_uplift, adjustment = [], [], []
+    for _, row in out.iterrows():
+        absent = str(row.get("Absent teammates", "") or "").strip()
+        absent_total = float(row.get("Absent teammate MPG", 0.0) or 0.0)
+        season_minutes = pd.to_numeric(row.get("Season minutes"), errors="coerce")
+        projected_minutes = pd.to_numeric(row.get("Projected minutes"), errors="coerce")
+        trend = pd.to_numeric(row.get("Minutes trend %"), errors="coerce")
+        uplift = (max(0.0, float(projected_minutes) - float(season_minutes))
+                  if pd.notna(projected_minutes) and pd.notna(season_minutes) else None)
+        observed_uplift.append(round(uplift, 1) if uplift is not None else None)
+        adjustment.append(0.0)
+        if not absent:
+            rotation_status.append("NO LISTED OUT TEAMMATE")
+        elif absent_total <= 0:
+            rotation_status.append("OUT TEAMMATE — MPG UNKNOWN")
+        elif pd.notna(trend) and float(trend) >= 8.0:
+            rotation_status.append("OBSERVED MINUTES UPTICK — CAUSAL LINK UNVERIFIED")
+        else:
+            rotation_status.append("OPPORTUNITY UNCONFIRMED — NO CLEAR MINUTES UPTICK")
+    out["Rotation opportunity status"] = rotation_status
+    out["Observed minutes uplift vs season"] = observed_uplift
+    out["Applied injury minutes adjustment"] = adjustment
+
     # Health eligibility is not the same as recommendation readiness.
     # A missing injury feed blocks the health gate; an unlisted player is not
     # treated as confirmed healthy. Partial projections remain visible as shortlist.
