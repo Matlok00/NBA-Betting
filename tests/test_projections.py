@@ -8,7 +8,7 @@ def espn_players():
     return pd.DataFrame([{
         "PLAYER_ID": "1966", "PLAYER_NAME": "LeBron James", "TEAM_ABBREVIATION": "LAL", "GP": 20,
         "MIN": 34.0, "PTS": 24.0, "REB": 7.0, "AST": 8.0, "FGM": 9.0, "FGA": 18.0,
-        "FG3M": 2.0, "FG3A": 5.5, "FTM": 4.0, "FTA": 5.5,
+        "FG3M": 2.0, "FG3A": 5.5, "FTM": 4.0, "FTA": 5.5, "STL": 1.2, "BLK": 0.8,
     }])
 
 
@@ -16,7 +16,7 @@ def nba_recent(pid=2544, pts=30.0):
     return pd.DataFrame([{
         "PLAYER_ID": pid, "PLAYER_NAME": "LeBron James", "TEAM_ABBREVIATION": "LAL", "GP": 10,
         "MIN": 36.0, "PTS": pts, "REB": 8.0, "AST": 9.0, "FGM": 11.0, "FGA": 20.0,
-        "FG3M": 3.0, "FG3A": 7.0, "FTM": 5.0, "FTA": 6.0,
+        "FG3M": 3.0, "FG3A": 7.0, "FTM": 5.0, "FTA": 6.0, "STL": 1.5, "BLK": 1.0,
     }])
 
 
@@ -169,3 +169,32 @@ def test_small_season_sample_cannot_be_labeled_contextual():
     )
     row = pts_row(df)
     assert row["Projection quality"] == "LIMITED — SEASON SAMPLE <10"
+
+
+
+def test_expanded_markets_and_composites_are_generated_from_components():
+    recent, _ = match_recent_to_espn(espn_players(), nba_recent())
+    df = build_player_projections(
+        espn_players(), recent_stats_5=recent, recent_stats_10=recent,
+        opponent_by_team={"LAL": "DEN"}
+    )
+    markets = set(df["Market"])
+    assert {"PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK", "PRA", "PR", "PA"}.issubset(markets)
+    rows = {row["Market"]: row for _, row in df.iterrows()}
+    assert abs(rows["PRA"]["Projection"] - sum(rows[m]["Projection"] for m in ("PTS", "REB", "AST"))) < 0.01
+    assert abs(rows["PR"]["Projection"] - sum(rows[m]["Projection"] for m in ("PTS", "REB"))) < 0.01
+    assert abs(rows["PA"]["Projection"] - sum(rows[m]["Projection"] for m in ("PTS", "AST"))) < 0.01
+    assert rows["FGA"]["Projection"] > 0
+    assert rows["STL"]["Projection"] > 0
+    assert rows["BLK"]["Projection"] > 0
+    assert pd.isna(rows["PRA"]["Estimated SD"])
+    assert "NOT CALIBRATED" in rows["PRA"]["Volatility status"]
+
+
+def test_composite_markets_are_not_created_when_component_is_missing():
+    players = espn_players().copy()
+    players["AST"] = pd.NA
+    df = build_player_projections(players, opponent_by_team={"LAL": "DEN"})
+    assert "PRA" not in set(df["Market"])
+    assert "PA" not in set(df["Market"])
+    assert "PR" in set(df["Market"])
