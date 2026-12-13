@@ -6,6 +6,8 @@ historical on/off or lineup evidence.
 """
 import math
 
+MINUTES_ENGINE_VERSION = 2
+
 
 def _number(value):
     try:
@@ -30,9 +32,18 @@ def project_minutes(season_minutes, recent10_minutes=None, recent5_minutes=None,
     L5 is nested inside L10, so it is blended as a trend signal, not counted as an
     independent sample. Recent influence is capped at 45% and shrinks with sample size.
     """
-    season = _number(season_minutes)
-    l10 = _number(recent10_minutes)
-    l5 = _number(recent5_minutes)
+    raw_minutes = {
+        "season": _number(season_minutes),
+        "L10": _number(recent10_minutes),
+        "L5": _number(recent5_minutes),
+    }
+    invalid_sources = [
+        label for label, value in raw_minutes.items()
+        if value is not None and not (0.0 < value <= 48.0)
+    ]
+    season = raw_minutes["season"] if "season" not in invalid_sources else None
+    l10 = raw_minutes["L10"] if "L10" not in invalid_sources else None
+    l5 = raw_minutes["L5"] if "L5" not in invalid_sources else None
     gp_season = max(0.0, _number(season_games) or 0.0)
     gp10 = max(0.0, min(10.0, _number(recent10_games) or 0.0))
     gp5 = max(0.0, min(5.0, _number(recent5_games) or 0.0))
@@ -91,4 +102,6 @@ def project_minutes(season_minutes, recent10_minutes=None, recent5_minutes=None,
         "l5_l10_gap": round(l5_l10_gap, 1) if l5_l10_gap is not None else None,
         "injury_adjustment_minutes": 0.0,
         "method": "Season baseline shrunk toward overlapping L10/L5 sample; recent weight capped at 45%.",
+        "input_quality": ("PARTIAL — INVALID MINUTES IGNORED: " + ", ".join(invalid_sources)
+                          if invalid_sources else "VALID"),
     }
