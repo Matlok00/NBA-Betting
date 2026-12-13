@@ -662,6 +662,12 @@ if games:
                             except Exception as exc:
                                 pbp_meta = {"status": "ERROR", "requested": len(expected_teams),
                                             "received": 0, "errors": [f"{type(exc).__name__}: {exc}"]}
+                        # Coalesce provider columns after the NBA/ESPN/PBP summary merges.
+                        # A duplicate metric label makes DataFrame[metric] two-dimensional and
+                        # can crash both coverage checks and the downstream projection stage.
+                        team_stats = canonicalize_team_column(team_stats)
+                        opponent_stats = canonicalize_team_column(opponent_stats)
+
                         # PBP Stats get-totals provides opponent box-score totals and possession
                         # counts. Normalize counts to a pace-equivalent per-game rate and use them
                         # only for market columns still missing after NBA Stats / ESPN / PBP summary.
@@ -695,6 +701,10 @@ if games:
                             except Exception as exc:
                                 pbp_totals_meta = {"status": "ERROR", "requested_teams": len(expected_teams),
                                                    "received_teams": 0, "errors": [f"{type(exc).__name__}: {exc}"]}
+                        # PBP opponent totals are another merge boundary; normalize again
+                        # before any metric coverage reads or projection inputs are assembled.
+                        team_stats = canonicalize_team_column(team_stats)
+                        opponent_stats = canonicalize_team_column(opponent_stats)
                         st.session_state["pbpstats_opponent_totals_frame"] = pbp_totals.copy()
                         st.session_state["team_stats_context"] = team_stats.copy()
                         team_context_meta["pbpstats"] = pbp_meta
