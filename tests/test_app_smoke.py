@@ -184,3 +184,38 @@ def test_diagnostic_report_is_visible_without_expanding_an_expander(patched):
     assert not at.exception, [e.value for e in at.exception]
     assert any("Raport diagnostyczny NBA EDGE ENGINE" in item.value for item in at.subheader)
     assert any("NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY" in item.value for item in at.code)
+
+
+
+def test_walk_forward_backtest_is_available_in_app(patched):
+    def fake_logs(records, season_year, max_workers=24, budget_seconds=35):
+        rows = []
+        dates = pd.date_range("2026-11-01", periods=12, freq="D", tz="UTC")
+        for pid, name, team in records:
+            for i, date in enumerate(dates):
+                rows.append({
+                    "PLAYER_ID": pid, "PLAYER_NAME": name, "TEAM_ABBREVIATION": team,
+                    "EVENT_ID": f"{pid}-{i}", "GAME_DATE": date.isoformat(),
+                    "OPPONENT": "DEN" if team == "LAL" else "LAL",
+                    "MIN": 30 + i % 3, "PTS": 18 + i % 5, "REB": 5 + i % 3,
+                    "AST": 4 + i % 2, "FG3M": 2 + i % 2, "FGA": 14 + i % 4,
+                    "STL": i % 2, "BLK": (i + 1) % 2,
+                })
+        frame = pd.DataFrame(rows)
+        return frame, {"requested": len(records), "received": len(records),
+                       "timed_out": 0, "errors": [], "status": "OK",
+                       "game_rows": len(frame)}
+
+    patched.setattr(sources, "fetch_espn_rotation_game_logs", fake_logs)
+    at = run_scan(None)
+    assert not at.exception, [e.value for e in at.exception]
+    backtest_button = next(
+        button for button in at.button
+        if "URUCHOM WALK-FORWARD BACKTEST" in button.label
+    )
+    backtest_button.click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert not at.session_state["backtest_metrics"].empty
+    assert {"PTS", "REB", "AST", "PRA", "PR", "PA"}.issubset(
+        set(at.session_state["backtest_metrics"]["Market"])
+    )
