@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.2
+# NBA EDGE ENGINE — Build 3.3
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -149,3 +149,15 @@ GitHub Actions runs the offline pytest suite on pushes and pull requests (`.gith
 - A roster gate rejects blank ESPN IDs, duplicate player IDs, and players returned under teams outside the selected slate. It reports missing slate teams and dropped records rather than silently using them.
 - Projection quality flags season samples below 10 games as LIMITED, even if a recent row exists. A large minutes sample alone cannot make a weak market baseline look fully contextual.
 - These checks improve data integrity and labeling; they do not independently verify the live ESPN feed or validate model accuracy.
+
+
+## Build 3.3 — expanded player props and always-visible diagnostics
+- Added individual projections for **FGA, STL and BLK** when the source contains those player statistics. Missing values remain missing; markets without usable inputs are not fabricated.
+- Added **PRA, PR and PA** as sums of their component projections. Composite rows are not assigned a standalone standard deviation or betting probability: composite distributions need their own historical backtest.
+- Extended NBA Stats adapters to retain steals, blocks and opponent steals/blocks where the provider supplies them. The matchup adjustment remains bounded and is skipped when the corresponding opponent metric is unavailable.
+- The diagnostic report is now displayed openly at the bottom of the page, rather than hidden in a collapsed expander. Its multiline code block has Streamlit's built-in copy control.
+- Scan and projection runs reset previous diagnostic state so an error in a new run cannot be mixed with stale results from the prior slate.
+- The app and projection API version are bumped to 3.3 / 11.
+
+### Important interpretation
+PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are useful as reference projections, but they are not yet independently calibrated. FGA / STL / BLK are projected from per-minute production and projected minutes; they should be treated as limited when recent or season samples are small. No line, odds, hit probability or edge is invented by this build.
