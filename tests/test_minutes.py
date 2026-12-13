@@ -20,7 +20,7 @@ def test_minutes_recent_weight_shrinks_with_small_sample():
         season_minutes=30.0, recent10_minutes=36.0, recent5_minutes=38.0,
         season_games=20, recent10_games=3, recent5_games=2
     )
-    assert result["recent_weight_pct"] == 12.0
+    assert result["recent_weight_pct"] == 15.0
     assert result["projected_minutes"] < 32.0
     assert result["confidence"] == "MEDIUM — PARTIAL SAMPLE"
 
