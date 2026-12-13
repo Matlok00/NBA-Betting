@@ -269,7 +269,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.11 • Player Tracking • Opportunity Projections • Walk-Forward Validation")
+st.caption("Build 3.12 • Player Tracking • Live-Core Walk-Forward Replay • Matchup Ranking")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -639,7 +639,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.11",
+    "Build: 3.12",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -1085,7 +1085,7 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
 
 st.divider()
 st.subheader("Walidacja historyczna — Walk-forward Backtest")
-st.caption("Test odtwarza prognozy chronologicznie. Każdy mecz jest prognozowany wyłącznie na podstawie wcześniejszych występów danego zawodnika. Kalibracja SD wykorzystuje tylko błędy prognoz z wcześniejszych dat.")
+st.caption("Test odtwarza chronologicznie ten sam rdzeń co projekcja live: model minut, tempo produkcji na minutę i dekompozycję rzutów PTS/3PM/FGA. Każda prognoza używa wyłącznie wcześniejszych meczów. Historyczny matchup, status kontuzji i tracking nie są rekonstruowane — raport oznacza ten zakres jawnie. Kalibracja SD używa wyłącznie wcześniejszych błędów OOS.")
 roster_for_backtest = st.session_state.get("current_roster", pd.DataFrame())
 if roster_for_backtest is None or roster_for_backtest.empty:
     st.info("Najpierw wygeneruj projekcje dla kolejki, aby przygotować roster do pobrania logów historycznych.")
@@ -1147,7 +1147,7 @@ else:
     if not backtest_metrics_frame.empty:
         st.markdown("**Wyniki poza próbą treningową (OOS)**")
         st.dataframe(backtest_metrics_frame.round(3), use_container_width=True, hide_index=True)
-        st.caption("80% / 90% coverage to empiryczny odsetek rzeczywistych wyników mieszczących się w przedziale modelu. To nie jest wskaźnik skuteczności kuponów.")
+        st.caption("80% / 90% coverage to empiryczny odsetek wyników w przedziale prognozy. Metryki oceniają player-only replay rdzenia live; nie walidują historycznych korekt matchupowych, kontuzji ani trackingowych i nie są skutecznością kuponów.")
         with st.expander("Szczegóły prognoz historycznych"):
             st.dataframe(
                 st.session_state["backtest_forecasts"].sort_values("GAME_DATE", ascending=False).head(300),
