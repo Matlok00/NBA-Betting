@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.13
+# NBA EDGE ENGINE — Build 3.15
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -267,3 +267,13 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - A successful HTTP response with an unrecognised schema is now reported as a schema error with observed metric labels, rather than silently appearing as zero received teams.
 - The diagnostic report includes ESPN Team Context parsing errors so the live response can be diagnosed precisely.
 - This build does not claim that ESPN currently provides all required pace/defensive fields. Live coverage must be confirmed from the next Streamlit diagnostic report.
+
+
+## Build 3.15 — PBP Stats team-context backup
+- Added a public PBP Stats API adapter for team and opponent pace-efficiency summaries.
+- Source chain for team context is now NBA Stats → ESPN Team Statistics → PBP Stats. Each later provider fills only missing cells; valid upstream values retain precedence.
+- Team pace is derived from PBP Stats seconds per possession (SPP): 1,440 / SPP for a 48-minute team pace.
+- Defensive rating is derived from opponent points per possession (PPP) × 100. Opponent points allowed per game are derived from opponent PPP × the team's PBP pace. Values are range-checked and missing fields remain missing.
+- The diagnostic report exposes PBP Stats status, coverage, errors, final team pace/defence coverage and any teams still missing context.
+- PBP Stats is a separate API/data-processing path, but its data is derived from NBA play-by-play; it is not claimed as fully independent statistical ground truth. Its current-season live coverage must be confirmed from a Streamlit scan.
+- BALLDONTLIE is not activated as a live adapter because its advanced endpoints require an API key/subscription; no credentials are assumed or fabricated.
