@@ -380,3 +380,25 @@ def test_app_runs_position_and_archetype_defense_analysis(patched):
     assert after_pts == before_pts
     assert "Position defense status" in after.columns
     assert "Archetype defense status" in after.columns
+
+
+
+def test_projection_assertion_failure_is_reported_with_stage_and_keeps_roster(patched):
+    import engine.projections as projection_module
+
+    def fail_projection(*args, **kwargs):
+        raise AssertionError("synthetic projection failure")
+
+    patched.setattr(projection_module, "build_player_projections", fail_projection)
+    at = run_scan(None)
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["projections"].empty
+    assert at.session_state["player_count"] == 4
+    failure = at.session_state["generation_error"]
+    assert failure["status"] == "FAILED"
+    assert failure["stage"] == "main player projection calculation"
+    assert failure["exception_type"] == "AssertionError"
+    assert "synthetic projection failure" in failure["traceback"]
+    report = next(item.value for item in at.code if "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY" in item.value)
+    assert "Etap generowania: main player projection calculation" in report
+    assert "AssertionError" in report
