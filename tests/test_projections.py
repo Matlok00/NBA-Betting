@@ -244,3 +244,54 @@ def test_fga_and_three_point_makes_use_same_shot_model_when_available():
     assert rows["3PM"]["Shot model status"] == "APPLIED — SHOT OPPORTUNITY DECOMPOSITION"
     assert abs(rows["FGA"]["Baseline"] - rows["PTS"]["Projected FGA"]) < 0.06
     assert abs(rows["3PM"]["Baseline"] - rows["PTS"]["Projected 3PM"]) < 0.06
+
+
+
+def test_player_tracking_opportunities_adjust_assists_and_rebounds():
+    players = espn_players()
+    base = build_player_projections(players, opponent_by_team={"LAL": "DEN"})
+    tracking = pd.DataFrame([{
+        "PLAYER_ID": "1966", "PLAYER_NAME": "LeBron James", "TEAM_ABBREVIATION": "LAL",
+        "TRACKING_GP_PASSING": 20, "TRACKING_MIN_PASSING": 34.0,
+        "POTENTIAL_AST": 15.0, "AST": 8.5,
+        "TRACKING_GP_REBOUNDING": 19, "TRACKING_MIN_REBOUNDING": 33.5,
+        "REB_CHANCES": 14.0, "REB": 7.0, "REB_CHANCE_PCT": 50.0,
+        "TRACKING_PASSING_AVAILABLE": True, "TRACKING_REBOUNDING_AVAILABLE": True,
+    }])
+    with_tracking = build_player_projections(
+        players, opponent_by_team={"LAL": "DEN"}, tracking_stats=tracking
+    )
+    base_rows = {r["Market"]: r for _, r in base.iterrows()}
+    track_rows = {r["Market"]: r for _, r in with_tracking.iterrows()}
+    ast, reb = track_rows["AST"], track_rows["REB"]
+    assert ast["Tracking status"] == "APPLIED — POTENTIAL ASSISTS"
+    assert reb["Tracking status"] == "APPLIED — REBOUND CHANCES"
+    assert ast["Projected potential assists"] > 0
+    assert ast["Potential assist conversion %"] == 56.7
+    assert reb["Projected rebound chances"] > 0
+    assert reb["Rebound chance conversion %"] == 50.0
+    assert ast["Tracking blend weight %"] > 0
+    assert reb["Tracking blend weight %"] > 0
+    assert ast["Projection"] != base_rows["AST"]["Projection"]
+    assert reb["Projection"] != base_rows["REB"]["Projection"]
+    assert "PLAYER TRACKING APPLIED" in ast["Projection quality"]
+
+
+def test_tracking_with_insufficient_sample_does_not_change_projection():
+    players = espn_players()
+    baseline = build_player_projections(players, opponent_by_team={"LAL": "DEN"})
+    tracking = pd.DataFrame([{
+        "PLAYER_ID": "1966", "TRACKING_GP_PASSING": 6, "TRACKING_MIN_PASSING": 34,
+        "POTENTIAL_AST": 20, "AST": 8,
+        "TRACKING_GP_REBOUNDING": 6, "TRACKING_MIN_REBOUNDING": 34,
+        "REB_CHANCES": 20, "REB": 7,
+    }])
+    actual = build_player_projections(
+        players, opponent_by_team={"LAL": "DEN"}, tracking_stats=tracking
+    )
+    for market in ("AST", "REB"):
+        b = baseline[baseline["Market"] == market].iloc[0]
+        a = actual[actual["Market"] == market].iloc[0]
+        assert a["Projection"] == b["Projection"]
+        assert a["Tracking blend weight %"] == 0
+        assert "INSUFFICIENT" in a["Tracking status"]
