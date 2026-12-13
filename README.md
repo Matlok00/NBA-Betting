@@ -191,7 +191,7 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Important: ESPN's team-statistics response schema can vary. This fallback must be confirmed against a live Streamlit run; passing offline tests proves parser behavior, not that ESPN currently supplies pace or opponent metrics.
 
 
-## Prop probability and value calculator — first implementation
+## Build 3.7 — prop probability and value calculator
 - Replaced the previous Gaussian-only probability calculation for every player-prop market with count distributions for individual count markets. A Poisson distribution is used when variance does not exceed the mean; an overdispersed negative-binomial distribution is used when variance is larger.
 - Whole-number lines explicitly calculate push probability. Half-point lines have no push. Expected value accounts for push outcomes rather than treating every bet as win/loss.
 - The calculator returns model win probability, conditional probability excluding pushes, fair odds, raw implied probability, edge in percentage points, expected value per unit and the distribution family.
