@@ -48,3 +48,19 @@ def test_roster_validation_rejects_literal_null_player_ids():
     assert report["invalid_ids"] == 3
     assert report["rows_dropped"] == 3
     assert report["missing_teams"] == ["DEN"]
+
+
+def test_roster_validation_rejects_null_like_team_identity():
+    import numpy as np
+
+    players = pd.DataFrame([
+        {"PLAYER_ID": "1", "PLAYER_NAME": "Valid", "TEAM_ABBREVIATION": "LAL"},
+        {"PLAYER_ID": "2", "PLAYER_NAME": "Pandas NA", "TEAM_ABBREVIATION": pd.NA},
+        {"PLAYER_ID": "3", "PLAYER_NAME": "Numpy NaN", "TEAM_ABBREVIATION": np.nan},
+        {"PLAYER_ID": "4", "PLAYER_NAME": "Null token", "TEAM_ABBREVIATION": " null "},
+    ])
+    clean, report = validate_player_roster(players, ["LAL"])
+    assert clean["PLAYER_ID"].tolist() == ["1"]
+    assert report["invalid_ids"] == 3
+    assert report["rows_dropped"] == 3
+    assert report["unexpected_teams"] == []
