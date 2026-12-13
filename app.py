@@ -20,6 +20,9 @@ import engine.injuries as injury_module
 import engine.official_injuries as official_injury_module
 import engine.team_context as team_context_module
 import engine.pbpstats_context as pbpstats_context_module
+if (getattr(pbpstats_context_module, "PBPSTATS_CONTEXT_VERSION", 0) < 2
+        or not hasattr(pbpstats_context_module, "fetch_pbpstats_opponent_totals")):
+    importlib.reload(pbpstats_context_module)
 if getattr(injury_module, "INJURY_RECONCILIATION_VERSION", 0) < 2:
     importlib.reload(injury_module)
 if getattr(official_injury_module, "OFFICIAL_INJURY_ADAPTER_VERSION", 0) < 1:
