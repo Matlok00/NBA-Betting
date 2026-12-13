@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.11
+# NBA EDGE ENGINE — Build 3.12
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -238,3 +238,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - AST projections use potential-assist opportunities and the player's observed assist conversion; REB projections use rebound chances and observed conversion. Opportunity estimates are blended with the existing rate projection using a sample-size-dependent weight, capped at 50%, and require at least 10 tracking games.
 - The UI and diagnostic report expose tracking coverage, opportunity counts, conversion rates, blend weight and source status.
 - This is player-level opportunity context, not a defender assignment, play-type coverage, lineup/on-off model or proof of betting edge. No tracking-derived adjustment is applied when the feed, match or sample is missing.
+
+
+## Build 3.12 — live-core walk-forward replay and tracking-aware shortlist
+- Walk-forward predictions now replay the same live player-core logic: the sample-aware `project_minutes` function, season-shrunk L10/L5 per-minute rates and the shared shot-opportunity decomposition for PTS/3PM/FGA.
+- Composite PRA/PR/PA forecasts sum the replayed component forecasts, while evaluation uses paired actual game outcomes.
+- Duplicate player/event records are excluded rather than counted twice.
+- Forecast rows identify the projection method and explicitly state that historical opponent matchup, injury status/rotation and optical tracking were not reconstructed. The backtest therefore validates the live player-only core, not the complete contextual engine.
+- The shortlist now displays tracking status, sample games and blend weight; supported tracking evidence contributes a capped amount to the shortlist context score and appears in the explanation.
+- Added parity tests comparing historical forecasts against the live projection core on the same prior-game data, plus duplicate-game rejection tests.
