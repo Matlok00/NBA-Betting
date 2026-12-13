@@ -50,7 +50,7 @@ def test_position_defense_aggregates_team_game_allowed_and_uses_sample_gates():
     assert den["Team-games"] == 6
     assert den["Players"] == 3
     assert den["Allowed REB"] == 25.0
-    assert den["Status"] == "VERIFIED SAMPLE"
+    assert den["Status"] == "SUFFICIENT SLATE SAMPLE"
     assert meta["covered_rows"] >= 1
 
 
