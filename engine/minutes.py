@@ -44,9 +44,12 @@ def project_minutes(season_minutes, recent10_minutes=None, recent5_minutes=None,
     season = raw_minutes["season"] if "season" not in invalid_sources else None
     l10 = raw_minutes["L10"] if "L10" not in invalid_sources else None
     l5 = raw_minutes["L5"] if "L5" not in invalid_sources else None
-    gp_season = max(0.0, _number(season_games) or 0.0)
-    gp10 = max(0.0, min(10.0, _number(recent10_games) or 0.0))
-    gp5 = max(0.0, min(5.0, _number(recent5_games) or 0.0))
+    gp_season = (max(0.0, _number(season_games) or 0.0)
+                  if "season" not in invalid_sources else 0.0)
+    gp10 = (max(0.0, min(10.0, _number(recent10_games) or 0.0))
+            if "L10" not in invalid_sources else 0.0)
+    gp5 = (max(0.0, min(5.0, _number(recent5_games) or 0.0))
+           if "L5" not in invalid_sources else 0.0)
 
     recent = _weighted([l10, l5], [0.70, 0.30])
     recent_weight = min(0.45, 0.30 * gp10 / 10.0 + 0.15 * gp5 / 5.0)
