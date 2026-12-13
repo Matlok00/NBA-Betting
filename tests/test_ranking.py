@@ -87,3 +87,29 @@ def test_opportunity_shadow_is_exposed_but_does_not_change_ranking_score():
     assert result.iloc[0]["Opportunity shadow projection"] == 9.0
     assert result.iloc[0]["Opportunity sample alignment"] == "ALIGNED"
     assert "NOT USED IN RANKING" in result.iloc[0]["Why selected"]
+
+
+def test_shortlist_rejects_string_false_eligibility():
+    frame = sample().iloc[[0]].copy()
+    frame["Eligible"] = "False"
+    assert build_candidate_shortlist(frame).empty
+
+
+def test_shortlist_accepts_explicit_true_string_and_normalizes_market():
+    frame = sample().iloc[[0]].copy()
+    frame["Eligible"] = " true "
+    frame["Market"] = " pts "
+    result = build_candidate_shortlist(frame)
+    assert len(result) == 1
+    assert result.iloc[0]["Market"] == "PTS"
+
+
+def test_shortlist_rejects_null_like_identity_and_nonfinite_projection():
+    frame = pd.concat([
+        sample().iloc[[0]].assign(Player="nan"),
+        sample().iloc[[0]].assign(Team="None"),
+        sample().iloc[[0]].assign(Opponent="<NA>"),
+        sample().iloc[[0]].assign(Projection=float("inf")),
+        sample().iloc[[0]].assign(Projection=-1),
+    ], ignore_index=True)
+    assert build_candidate_shortlist(frame).empty
