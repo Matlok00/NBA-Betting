@@ -8,7 +8,7 @@ def base_row(**overrides):
         "Player": "Test Player", "Team": "BOS", "Opponent": "NYK",
         "Market": "PTS", "Side": "OVER", "Line": 24.5, "Odds": 1.90,
         "Projection": 28.0, "StdDev": 5.0, "Edge (pp)": 5.0, "EV / 1u": 0.08,
-        "Probability status": "CALIBRATED INPUT — verify backtest scope",
+        "Probability status": "CALIBRATED PROBABILITY — MARKET-SPECIFIC OOS RELIABILITY PASSED",
         "Volatility status": "CALIBRATED — PRIOR OOS RESIDUALS",
         "Projection quality": "CONTEXTUAL — VERIFIED",
         "Minutes confidence": "HIGH — SEASON + L10",
@@ -55,3 +55,12 @@ def test_missing_quality_fields_fail_closed():
         row.pop(key)
     result = classify_pick_candidates(pd.DataFrame([row]))
     assert result.iloc[0]["Pick decision"] == "WATCHLIST — NOT A PICK"
+
+
+
+def test_calibrated_sd_input_alone_does_not_authorize_pick():
+    result = classify_pick_candidates(pd.DataFrame([
+        base_row(**{"Probability status": "CALIBRATED INPUT — verify backtest scope"})
+    ]))
+    assert result.iloc[0]["Pick decision"] == "WATCHLIST — NOT A PICK"
+    assert "rozkład prawdopodobieństwa nie przeszedł kalibracji OOS" in result.iloc[0]["Pick blockers"]
