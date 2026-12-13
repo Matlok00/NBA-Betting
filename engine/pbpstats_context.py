@@ -14,7 +14,7 @@ import streamlit as st
 
 from .teams import canonical_team_abbr
 
-PBPSTATS_CONTEXT_VERSION = 3
+PBPSTATS_CONTEXT_VERSION = 4
 API_URL = "https://api.pbpstats.com/get-pace-efficiency-summary/nba"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.20)"}
 
@@ -253,6 +253,7 @@ def parse_pbpstats_opponent_totals(payload, team_stats, expected_teams=None):
             "TEAM_ABBREVIATION": abbr,
             "SOURCE_OPPONENT_STATS": "PBP Stats get-totals",
             "OPPONENT_STATS_DENOMINATOR": denominator_mode,
+            "OPPONENT_STATS_GAMES_PLAYED": games_played if games_played is not None and games_played > 0 else pd.NA,
         }
         if pace is not None and 70.0 <= pace <= 115.0:
             row["OPP_PACE"] = pace
