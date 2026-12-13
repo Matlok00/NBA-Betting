@@ -6,7 +6,7 @@ betting probabilities. Missing opportunity/tracking inputs are never fabricated.
 import math
 import pandas as pd
 
-PROJECTION_API_VERSION = 4
+PROJECTION_API_VERSION = 5
 
 MARKETS = ["PTS", "REB", "AST", "3PM"]
 MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M"}
