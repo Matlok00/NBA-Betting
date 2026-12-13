@@ -66,3 +66,21 @@ def test_bad_numeric_rows_are_not_replaced_with_zero():
     result = calculate_edges(df)
     assert result.empty
     assert "Model probability" in result.columns
+
+
+
+def test_composite_whole_number_line_has_push_bucket():
+    r = outcome_probabilities("PRA", 35, 9, 35)
+    assert r["Push probability"] > 0
+    assert sum(r[k] for k in ("Over win probability", "Under win probability", "Push probability")) == pytest.approx(1)
+
+
+def test_composite_half_point_line_has_no_push():
+    r = outcome_probabilities("PRA", 35, 9, 35.5)
+    assert r["Push probability"] == pytest.approx(0)
+    assert r["Over win probability"] + r["Under win probability"] == pytest.approx(1)
+
+
+def test_unknown_market_is_rejected():
+    with pytest.raises(ValueError):
+        outcome_probabilities("FG3A", 8, 3, 7.5)
