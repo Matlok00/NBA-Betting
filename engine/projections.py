@@ -8,7 +8,7 @@ import pandas as pd
 
 from .minutes import project_minutes
 
-PROJECTION_API_VERSION = 14
+PROJECTION_API_VERSION = 15
 
 MARKETS = ["PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK", "PRA", "PR", "PA"]
 MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M", "FGA": "FGA", "STL": "STL", "BLK": "BLK"}
@@ -383,6 +383,10 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Projected rebound chances": pd.NA,
                 "Rebound chance conversion %": pd.NA,
                 "Tracking blend weight %": 0.0,
+                "Opportunity research weight %": 0.0,
+                "Opportunity shadow projection": pd.NA,
+                "Opportunity shadow delta": pd.NA,
+                "Opportunity shadow status": "NO TRACKING DATA",
                 "Opportunity conversion source": "NO DATA",
                 "Opportunity-based projection": pd.NA,
             }
@@ -396,14 +400,17 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 if market == "AST" and opportunity.get("status") == "APPLIED — POTENTIAL ASSISTS":
                     projected_opportunity = opportunity["opportunity_projection"] * pace_factor * matchup_factor
                     weight = opportunity["blend_weight"]
-                    projection = projection * (1.0 - weight) + projected_opportunity * weight
                     adjusted_chances = opportunity["projected_opportunities"] * pace_factor * matchup_factor
                     opportunity_info.update({
                         "Potential assists per game": round(opportunity["opportunities_per_game"], 2),
                         "Projected potential assists": round(adjusted_chances, 2),
                         "Potential assist conversion %": round(opportunity["conversion_pct"], 1),
                         "Opportunity-based projection": round(adjusted_chances * opportunity["conversion_pct"] / 100.0, 2),
-                        "Tracking blend weight %": round(weight * 100, 1),
+                        "Tracking blend weight %": 0.0,
+                        "Opportunity research weight %": round(weight * 100, 1),
+                        "Opportunity shadow projection": round(projected_opportunity, 2),
+                        "Opportunity shadow delta": round(projected_opportunity - projection, 2),
+                        "Opportunity shadow status": "SHADOW ONLY — NOT VALIDATED OOS",
                     })
                 elif market == "REB" and opportunity.get("status") == "APPLIED — REBOUND CHANCES":
                     projected_opportunity = opportunity["opportunity_projection"] * pace_factor * matchup_factor
@@ -454,12 +461,10 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 projection_quality = "PARTIAL — PACE DATA MISSING"
             elif matchup_status != "APPLIED":
                 projection_quality = "PARTIAL — MARKET MATCHUP DATA MISSING"
-            elif opportunity_info["Tracking blend weight %"] > 0:
-                projection_quality = "CONTEXTUAL — PLAYER TRACKING APPLIED"
+            elif opportunity_info["Opportunity shadow status"] == "SHADOW ONLY — NOT VALIDATED OOS":
+                projection_quality = "CONTEXTUAL — OPPORTUNITY SHADOW ONLY"
             else:
                 projection_quality = "CONTEXTUAL — TRACKING NOT AVAILABLE"
-            if opportunity_info["Tracking blend weight %"] > 0 and "PLAYER TRACKING APPLIED" not in projection_quality:
-                projection_quality += " · PLAYER TRACKING APPLIED"
 
             row = {
                 **output_context,
