@@ -7,6 +7,8 @@ import pandas as pd
 
 from .teams import canonical_team_abbr
 
+ROSTER_VALIDATION_VERSION = 2
+
 
 def validate_player_roster(players, expected_teams):
     if players is None or players.empty:
@@ -21,6 +23,9 @@ def validate_player_roster(players, expected_teams):
     if "PLAYER_ID" not in frame.columns or "TEAM_ABBREVIATION" not in frame.columns:
         raise ValueError("ESPN roster missing required PLAYER_ID or TEAM_ABBREVIATION column")
     frame["PLAYER_ID"] = frame["PLAYER_ID"].fillna("").astype(str).str.strip()
+    null_id_tokens = {"", "nan", "none", "null", "<na>", "nat"}
+    invalid_player_id = frame["PLAYER_ID"].str.lower().isin(null_id_tokens)
+    frame.loc[invalid_player_id, "PLAYER_ID"] = ""
     frame["TEAM_ABBREVIATION"] = frame["TEAM_ABBREVIATION"].map(canonical_team_abbr)
     invalid_mask = frame["PLAYER_ID"].eq("") | frame["TEAM_ABBREVIATION"].eq("")
     invalid_ids = int(invalid_mask.sum())
