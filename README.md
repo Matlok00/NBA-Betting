@@ -219,3 +219,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Candidate shortlist excludes ineligible players and composite markets, for which a validated joint distribution is not yet available.
 - No bookmaker lines/odds are invented or auto-filled. A missing line remains missing.
 - All probability/EV outputs remain explicitly experimental until the OOS backtest supports calibrated volatility on real game-log data.
+
+
+## Build 3.10 — empirical volatility and exports
+- The walk-forward action now also computes per-player empirical SD from recent per-game ESPN logs for every supported market with at least eight observations.
+- Composite PRA / PR / PA SD is computed from paired game totals, preserving covariance. The selected slate date is an exclusive cutoff, so same-day and future results cannot enter the current projection's volatility estimate.
+- Empirical game-log SD replaces the fixed market-CV proxy only when sample coverage is sufficient. Otherwise the previous proxy remains and is still marked uncalibrated.
+- This empirical SD is not the same as out-of-sample calibration of the contextual projection engine. Probability/EV labels remain NOT CALIBRATED.
+- Composite probability calculations now include a continuity-corrected push bucket for whole-number lines; half-point lines have no push. Unsupported market names are rejected.
+- Added CSV exports for full projections, bulk line comparisons and detailed walk-forward forecasts.
