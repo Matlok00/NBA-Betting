@@ -1,4 +1,5 @@
 from datetime import datetime
+import hashlib
 from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
@@ -37,6 +38,10 @@ from engine.rotation import estimate_rotation_adjustments
 from engine.model import calculate_edges
 from engine.backtest import walk_forward_backtest, apply_empirical_volatility
 from engine.probability_validation import evaluate_probability_reliability
+import engine.market_history as market_history_module
+if getattr(market_history_module, "MARKET_HISTORY_VERSION", 0) < 1:
+    importlib.reload(market_history_module)
+evaluate_historical_line_reliability = market_history_module.evaluate_historical_line_reliability
 from engine.line_state import line_input_signature
 from engine.ranking import build_candidate_shortlist
 import engine.pick_engine as pick_engine_module
@@ -324,7 +329,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.36 • Opportunity Integrity & Diagnostics")
+st.caption("Build 3.37 • Historical Bookmaker Line Validation")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -1739,6 +1744,9 @@ else:
                 st.session_state["backtest_metrics"] = metrics
                 st.session_state["backtest_probability_scenarios"] = probability_scenarios
                 st.session_state["backtest_probability_metrics"] = probability_metrics
+                st.session_state.pop("historical_line_detail", None)
+                st.session_state.pop("historical_line_metrics", None)
+                st.session_state.pop("historical_line_signature", None)
                 st.session_state["backtest_meta"] = {
                     **fetch_meta, "game_rows": int(len(logs)),
                     "players_with_logs": int(logs["PLAYER_ID"].nunique()) if not logs.empty else 0,
@@ -1783,6 +1791,48 @@ else:
             st.markdown("**Diagnostyka prawdopodobieństw — scenariusze syntetycznych linii**")
             st.dataframe(probability_metrics_frame.round(3), use_container_width=True, hide_index=True)
             st.caption("Brier, log loss i ECE oceniają kształt rozkładu na progach wyznaczonych z projekcji i SD, bez użycia wyniku meczu do wyboru linii. To diagnostyka OOS, a NIE kalibracja na historycznych liniach Betclic ani podstawa do zatwierdzenia typu.")
+        st.markdown("**Walidacja na rzeczywistych historycznych liniach bukmacherskich**")
+        st.caption("CSV musi zawierać PLAYER_ID, EVENT_ID, GAME_START_UTC, CAPTURED_AT_UTC, Market, Line, Odds i Bookmaker. CAPTURED_AT_UTC musi być wcześniejszy niż rozpoczęcie meczu. Przy wielu snapshotach silnik wybiera ostatni kurs przedmeczowy dla danego bukmachera i rynku.")
+        historical_lines_file = st.file_uploader(
+            "Importuj archiwum linii przedmeczowych CSV",
+            type=["csv"], key="historical_bookmaker_lines_csv"
+        )
+        if historical_lines_file is not None:
+            try:
+                historical_bytes = historical_lines_file.getvalue()
+                historical_signature = hashlib.sha256(historical_bytes).hexdigest()
+                if st.session_state.get("historical_line_signature") != historical_signature:
+                    historical_input = pd.read_csv(pd.io.common.BytesIO(historical_bytes))
+                    detail, historical_metrics, historical_meta = evaluate_historical_line_reliability(
+                        st.session_state.get("backtest_forecasts", pd.DataFrame()),
+                        historical_input, min_forecasts=100, bins=10
+                    )
+                    st.session_state["historical_line_detail"] = detail
+                    st.session_state["historical_line_metrics"] = historical_metrics
+                    st.session_state["historical_line_meta"] = historical_meta
+                    st.session_state["historical_line_signature"] = historical_signature
+                historical_meta = st.session_state.get("historical_line_meta", {})
+                st.write("**Import:** " + str(historical_meta.get("status", "NO DATA"))
+                         + " · wiersze poprawne: " + str(historical_meta.get("valid_rows", 0))
+                         + " · odrzucone: " + str(historical_meta.get("rejected_rows", 0))
+                         + " · dopasowane prognozy: " + str(historical_meta.get("matched", 0)))
+                historical_metrics = st.session_state.get("historical_line_metrics", pd.DataFrame())
+                if not historical_metrics.empty:
+                    st.dataframe(historical_metrics.round(3), use_container_width=True, hide_index=True)
+                    st.caption("To walidacja na rzeczywistych historycznych liniach i kursach, ale nadal badawcza. Przed dopuszczeniem typów wymagany jest niezależny chronologiczny holdout; wiele snapshotów nie jest liczone jako niezależne obserwacje.")
+                historical_detail = st.session_state.get("historical_line_detail", pd.DataFrame())
+                if not historical_detail.empty:
+                    st.download_button(
+                        "POBIERZ DOPASOWANE LINIE I WYNIKI CSV",
+                        data=historical_detail.to_csv(index=False).encode("utf-8-sig"),
+                        file_name="nba_edge_historical_line_validation.csv",
+                        mime="text/csv", use_container_width=True, key="download_historical_line_validation"
+                    )
+            except Exception as exc:
+                st.session_state.pop("historical_line_detail", None)
+                st.session_state.pop("historical_line_metrics", None)
+                st.session_state.pop("historical_line_signature", None)
+                st.error("Błąd importu archiwum linii: " + str(exc))
         with st.expander("Szczegóły prognoz historycznych"):
             st.dataframe(
                 st.session_state["backtest_forecasts"].sort_values("GAME_DATE", ascending=False).head(300),
