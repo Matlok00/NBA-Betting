@@ -8,7 +8,7 @@ import pandas as pd
 
 from .minutes import project_minutes
 
-PROJECTION_API_VERSION = 15
+PROJECTION_API_VERSION = 16
 
 MARKETS = ["PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK", "PRA", "PR", "PA"]
 MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M", "FGA": "FGA", "STL": "STL", "BLK": "BLK"}
@@ -181,25 +181,52 @@ def _tracking_opportunity_projection(tracking_row, market, projected_minutes, se
     if games is None:
         games = num(tracking_row, "TRACKING_GP") or num(tracking_row, "GP")
     if (opportunities is None or actual is None or minutes is None
-            or games is None or minutes <= 0 or games < 10
+            or games is None or minutes < 8 or minutes > 48 or games < 10
             or opportunities <= 0 or actual < 0 or actual > opportunities * 1.05):
         return {"status": f"INSUFFICIENT / INVALID {label}", "actual_source": actual_source}
+
+    # The NBA tracking endpoint and ESPN fallback must describe comparable
+    # season samples. Mixing materially different GP/minute windows distorts
+    # opportunity conversion, so fail closed rather than manufacture a rate.
+    season_games = num(season_row, "GP") if season_row is not None else None
+    season_minutes = num(season_row, "MIN") if season_row is not None else None
+    if actual_source == "ESPN SEASON " + ("AST" if market == "AST" else "REB"):
+        if season_games is None or season_games < 10:
+            return {"status": f"INSUFFICIENT ACTUAL-STAT SAMPLE — {label}",
+                    "actual_source": actual_source}
+        gp_gap = abs(float(games) - season_games)
+        if gp_gap > max(3.0, 0.25 * max(float(games), season_games)):
+            return {"status": f"TRACKING / ESPN SAMPLE MISMATCH — {label}",
+                    "actual_source": actual_source}
+        if season_minutes and abs(minutes - season_minutes) / season_minutes > 0.20:
+            return {"status": f"TRACKING / ESPN MINUTES MISMATCH — {label}",
+                    "actual_source": actual_source}
+
     conversion = actual / opportunities
     if not (0.0 <= conversion <= 1.0):
         return {"status": f"INVALID {label} CONVERSION", "actual_source": actual_source}
+    opportunities_per_36 = opportunities / minutes * 36.0
+    actual_per_36 = actual / minutes * 36.0
+    if not (0.0 < opportunities_per_36 <= 40.0 and 0.0 <= actual_per_36 <= 30.0):
+        return {"status": f"IMPLAUSIBLE RATE — {label}", "actual_source": actual_source}
     projected_opportunities = (opportunities / minutes) * projected_minutes
     opportunity_projection = projected_opportunities * conversion
-    # Shrink chance-based estimates toward the base projection; max 35% weight.
-    blend_weight = min(0.35, 0.50 * games / (games + 10.0))
+    # Research weight is a reliability descriptor only; never applied to main projection.
+    reliability_weight = min(0.35, 0.50 * float(games) / (float(games) + 10.0))
     return {
         "status": f"APPLIED — {label}",
         "sample_games": int(games),
         "opportunities_per_game": opportunities,
+        "opportunities_per_36": opportunities_per_36,
+        "actual_per_36": actual_per_36,
         "projected_opportunities": projected_opportunities,
         "conversion_pct": conversion * 100.0,
         "opportunity_projection": opportunity_projection,
-        "blend_weight": blend_weight,
+        "blend_weight": reliability_weight,
         "actual_source": actual_source,
+        "tracking_minutes": minutes,
+        "season_games": season_games,
+        "sample_alignment": "ALIGNED" if season_games is not None else "TRACKING STAT PROVIDED",
     }
 
 
@@ -388,6 +415,9 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Opportunity shadow delta": pd.NA,
                 "Opportunity shadow status": "NO TRACKING DATA",
                 "Opportunity conversion source": "NO DATA",
+                "Opportunity sample alignment": "NO DATA",
+                "Opportunity rate per 36": pd.NA,
+                "Actual stat rate per 36": pd.NA,
                 "Opportunity-based projection": pd.NA,
             }
             if market in ("AST", "REB"):
@@ -405,6 +435,8 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                         "Potential assists per game": round(opportunity["opportunities_per_game"], 2),
                         "Projected potential assists": round(adjusted_chances, 2),
                         "Potential assist conversion %": round(opportunity["conversion_pct"], 1),
+                        "Opportunity rate per 36": round(opportunity["opportunities_per_36"], 2),
+                        "Actual stat rate per 36": round(opportunity["actual_per_36"], 2),
                         "Opportunity-based projection": round(adjusted_chances * opportunity["conversion_pct"] / 100.0, 2),
                         "Tracking blend weight %": 0.0,
                         "Opportunity research weight %": round(weight * 100, 1),
@@ -420,6 +452,8 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                         "Rebound chances per game": round(opportunity["opportunities_per_game"], 2),
                         "Projected rebound chances": round(adjusted_chances, 2),
                         "Rebound chance conversion %": round(opportunity["conversion_pct"], 1),
+                        "Opportunity rate per 36": round(opportunity["opportunities_per_36"], 2),
+                        "Actual stat rate per 36": round(opportunity["actual_per_36"], 2),
                         "Opportunity-based projection": round(adjusted_chances * opportunity["conversion_pct"] / 100.0, 2),
                         "Tracking blend weight %": 0.0,
                         "Opportunity research weight %": round(weight * 100, 1),
