@@ -110,3 +110,40 @@ def test_duplicate_forecast_keys_fail_closed_without_many_to_many_merge():
     detail, metrics, meta = evaluate_historical_line_reliability(forecasts, lines_frame().iloc[[0]])
     assert detail.empty and metrics.empty
     assert meta["status"] == "DUPLICATE FORECAST KEYS"
+
+
+def test_chronological_calibration_fits_early_dates_and_scores_later_holdout_only():
+    from engine.market_history import _chronological_calibration_holdout
+    rows = []
+    for day in range(30):
+        for slot in range(2):
+            probability = 0.2 + ((day + slot) % 6) * 0.1
+            observed = 1.0 if ((day * 2 + slot) % 3) != 0 else 0.0
+            rows.append({"GAME_DATE": f"2026-10-{day+1:02d}",
+                         "Predicted OVER probability": probability,
+                         "Observed OVER": observed})
+    frame = pd.DataFrame(rows)
+    result = _chronological_calibration_holdout(frame, min_train=20, min_test=10)
+    assert result["Calibration train N"] == 36
+    assert result["Calibration holdout N"] == 24
+    assert result["Calibration train last date"] < result["Calibration holdout first date"]
+    assert "NOT DEPLOYABLE" in result["Calibration holdout status"]
+    altered = frame.copy()
+    holdout_start = result["Calibration holdout first date"]
+    altered.loc[altered["GAME_DATE"] >= holdout_start, "Observed OVER"] = 1.0 - altered.loc[altered["GAME_DATE"] >= holdout_start, "Observed OVER"]
+    changed = _chronological_calibration_holdout(altered, min_train=20, min_test=10)
+    assert changed["Platt intercept (train only)"] == result["Platt intercept (train only)"]
+    assert changed["Platt slope (train only)"] == result["Platt slope (train only)"]
+
+
+def test_chronological_calibration_does_not_claim_success_with_small_archive():
+    from engine.market_history import _chronological_calibration_holdout
+    frame = pd.DataFrame({
+        "GAME_DATE": [f"2026-10-{i+1:02d}" for i in range(20)],
+        "Predicted OVER probability": [0.55] * 20,
+        "Observed OVER": [float(i % 2) for i in range(20)],
+    })
+    result = _chronological_calibration_holdout(frame)
+    assert result["Calibration train N"] < 200
+    assert result["Calibration holdout N"] < 100
+    assert result["Calibration holdout status"].startswith("INSUFFICIENT CHRONOLOGICAL SAMPLE")
