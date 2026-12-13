@@ -1604,7 +1604,7 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                         "Projection quality": row["Projection quality"],
                         "Eligible": bool(row["Eligible"]),
                         "Availability status": row["Availability status"],
-                        "Injury verification": st.session_state.get("injury_meta", {}).get("status", "NO DATA"),
+                        "Injury verification": inj_meta.get("status", "NO DATA"),
                         "Data status": ("VERIFIED — USER CONFIRMED CURRENT BOOKMAKER LINE"
                                         if line_confirmation else "UNVERIFIED — MANUAL LINE NOT CONFIRMED"),
                     } for _, row in valid_rows.iterrows()])
