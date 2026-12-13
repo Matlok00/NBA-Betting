@@ -1,6 +1,7 @@
 from datetime import datetime
 import hashlib
 from io import BytesIO
+import traceback
 from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
@@ -336,7 +337,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.45 • Shortlist Eligibility Integrity")
+st.caption("Build 3.46 • Projection Failure Diagnostics")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -398,7 +399,9 @@ if games:
             st.session_state.player_count=0
         else:
             with st.spinner(f"Pobieram składy i statystyki ESPN dla {len(team_ids)} drużyn. To może potrwać..."):
+                generation_stage = "ESPN roster and season-stat retrieval"
                 try:
+                    generation_stage = "ESPN roster and season-stat retrieval"
                     players,errors=fetch_espn_player_baselines(team_ids,season_year)
                     st.session_state.player_count=len(players)
                     st.session_state.player_columns=list(players.columns) if hasattr(players,"columns") else []
@@ -418,6 +421,7 @@ if games:
                             [canonical_team_abbr(g.get("away")) for g in games] +
                             [canonical_team_abbr(g.get("home")) for g in games]
                         ) - {""})
+                        generation_stage = "roster validation"
                         players, roster_quality = validate_player_roster(players, expected_teams)
                         if players.empty:
                             raise RuntimeError("Po walidacji rosterów nie pozostały żadne poprawne rekordy zawodników.")
@@ -453,6 +457,7 @@ if games:
                             nba_fn = getattr(source_module, fn_name, None)
                             if nba_fn is not None:
                                 nba_jobs[label] = (lambda nba_fn=nba_fn, fn_kwargs=fn_kwargs: nba_fn(season_year, **fn_kwargs))
+                        generation_stage = "NBA Stats batch retrieval"
                         with st.spinner(f"Pobieram dane NBA Stats (forma, tempo, obrona) — limit {NBA_STATS_BUDGET_SECONDS} s..."):
                             nba_data, nba_errors, nba_timings = run_within_budget(nba_jobs, NBA_STATS_BUDGET_SECONDS)
                         st.session_state.nba_timings = nba_timings
@@ -460,6 +465,7 @@ if games:
                         team_errors = [f"{nba_labels[k]}: {v}" for k, v in nba_errors.items() if k in ("TEAM", "OPP")]
 
                         # ESPN and NBA Stats use unrelated player IDs: re-key recent form onto ESPN IDs.
+                        generation_stage = "NBA Stats recent-form matching"
                         recent5, match5 = match_recent_to_espn(players, nba_data.get("L5"))
                         recent10, match10 = match_recent_to_espn(players, nba_data.get("L10"))
                         recent_fallback_meta = {"used": False, "requested": 0, "received": 0,
@@ -478,6 +484,7 @@ if games:
                                      str(row["TEAM_ABBREVIATION"]))
                                     for _, row in missing_players.iterrows()
                                 )
+                                generation_stage = "ESPN Game Logs fallback retrieval and merge"
                                 with st.spinner(f"Uzupełniam brakującą formę z ESPN Game Logs ({len(records)} zawodników)..."):
                                     fallback5, fallback10, recent_fallback_meta = fetch_espn_player_recent_form(
                                         records, season_year, max_workers=24, budget_seconds=24
@@ -523,6 +530,7 @@ if games:
 
                         # Tracking opportunities are supplied by NBA optical tracking, not ESPN.
                         # Match by unique player name/team because ESPN and NBA Stats IDs differ.
+                        generation_stage = "tracking data matching"
                         tracking_raw = nba_data.get("TRACK", pd.DataFrame())
                         tracking_stats, tracking_match = match_recent_to_espn(players, tracking_raw)
                         tracking_status = (
@@ -548,6 +556,7 @@ if games:
                         st.session_state.tracking_meta = tracking_meta
 
                         # Team pace and opponent defence drive the pace and matchup corrections.
+                        generation_stage = "team-context normalization"
                         team_stats = canonicalize_team_column(nba_data.get("TEAM"))
                         opponent_stats = canonicalize_team_column(nba_data.get("OPP"))
 
@@ -696,6 +705,7 @@ if games:
 
                         # Current availability is fetched before projection so only confirmed OUT
                         # teammates can trigger a historical rotation scenario.
+                        generation_stage = "injury-source retrieval and reconciliation"
                         with st.spinner("Weryfikuję kontuzje w ESPN i oficjalnym raporcie NBA..."):
                             from concurrent.futures import ThreadPoolExecutor
                             with ThreadPoolExecutor(max_workers=2) as injury_pool:
@@ -764,6 +774,7 @@ if games:
                             rotation_meta["status"] = "NO DATA — INJURY FEEDS UNAVAILABLE"
                         st.session_state.rotation_meta = rotation_meta
 
+                        generation_stage = "main player projection calculation"
                         result=build_player_projections(
                             players, recent_stats_5=recent5, recent_stats_10=recent10,
                             team_stats=team_stats, opponent_by_team=opponents,
@@ -773,6 +784,7 @@ if games:
                         )
 
                         # Availability gate: injury statuses and historical rotation evidence stay separate.
+                        generation_stage = "availability and recommendation eligibility mapping"
                         result = apply_availability(result, injuries, players=players,
                                                     feed_ok=injury_meta.get("feed_available", False))
 
@@ -789,8 +801,13 @@ if games:
                             st.session_state.source_errors.insert(0,"Pobrano zawodników, ale model nie utworzył projekcji. Najczęstsza przyczyna: brak MIN (średniej minut) lub brak rozpoznanych statystyk.")
                 except Exception as exc:
                     st.session_state.projections=pd.DataFrame()
-                    st.session_state.source_errors=[f"Błąd generowania: {type(exc).__name__}: {exc}"]
-                    st.session_state.player_count=0
+                    fetched_count = len(players) if "players" in locals() and isinstance(players, pd.DataFrame) else 0
+                    st.session_state.player_count = fetched_count
+                    trace = traceback.format_exc(limit=8)
+                    st.session_state.source_errors = [
+                        f"Błąd generowania na etapie [{generation_stage}]: {type(exc).__name__}: {exc}",
+                        "TRACEBACK (ostatnie ramki): " + trace[-5000:],
+                    ]
 
 st.subheader("📋 Raport diagnostyczny NBA EDGE ENGINE")
 st.caption("Raport techniczny po skanowaniu. Kopiowanie: kliknij ikonę w prawym górnym rogu bloku tekstowego.")
@@ -806,7 +823,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.30",
+    "Build: 3.46",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
