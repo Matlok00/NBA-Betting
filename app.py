@@ -491,6 +491,20 @@ if not projections.empty:
                 st.success("Podstawowe kontrole kompletności przeszły pomyślnie. Nie jest to jeszcze niezależna weryfikacja statystyk ESPN.")
             st.write("**Zawodnicy z formą po połączeniu NBA Stats + ESPN Game Logs:** L5: " + str(st.session_state.get("recent5_count", 0)) + " · L10: " + str(st.session_state.get("recent10_count", 0)))
             st.caption("Adapter NBA Stats: " + str(NBA_STATS_SOURCE_VERSION) + " · wspólny limit skanu: " + str(NBA_STATS_BUDGET_SECONDS) + " s.")
+            rotation_meta = st.session_state.get("rotation_meta", {})
+            if rotation_meta:
+                st.write("**Historyczna analiza rotacji ESPN:** "
+                         + str(rotation_meta.get("status", "NO DATA"))
+                         + " · mecze: " + str(rotation_meta.get("team_games", 0))
+                         + " · rekordy gracz/mecz: " + str(rotation_meta.get("history_rows", 0))
+                         + " · zawodnicy z korektą: " + str(rotation_meta.get("adjusted_players", 0)))
+                rotation_fetch = rotation_meta.get("fetch", {})
+                if rotation_fetch:
+                    st.caption("Pobrane dzienniki ESPN: " + str(rotation_fetch.get("received", 0))
+                               + " / " + str(rotation_fetch.get("requested", 0))
+                               + " zawodników · timeout: " + str(rotation_fetch.get("timed_out", 0))
+                               + " · status: " + str(rotation_fetch.get("status", "NO DATA")))
+                st.caption("Nieobecność w historycznym box score jest tylko proxy — nie potwierdza kontuzji. Korekta minut jest silnie zmniejszana i ograniczana.")
             fallback_meta = st.session_state.get("recent_fallback_meta", {})
             if fallback_meta.get("used"):
                 st.write("**Awaryjne źródło formy ESPN Game Logs:** "
@@ -591,7 +605,7 @@ if not projections.empty:
                     "Minutes confidence": "Wiarygodność prognozy minut na podstawie wielkości próby",
                     "Minutes role signal": "Sygnał zmiany roli na podstawie trendu minut",
                     "L5-L10 minutes gap": "Różnica średnich minut L5 i L10",
-                    "Injury minutes adjustment": "Korekta minut z absencji (nie stosowana bez dowodów)",
+                    "Injury minutes adjustment": "Korekta minut z absencji na podstawie historii rotacji",\n                    "Rotation adjustment status": "Status historycznej korekty rotacji",\n                    "Rotation evidence": "Liczba historycznych meczów z nieobecnością i obecnością kolegi",\n                    "Rotation OUT teammates": "Potwierdzeni nieobecni koledzy wykorzystani w analizie",\n                    "Rotation method": "Metoda szacowania redystrybucji minut",
                     "Minutes method": "Metoda obliczania minut",
                     "Rotation opportunity status": "Ocena okazji rotacyjnej po absencjach",
                     "Observed minutes uplift vs season": "Zaobserwowany wzrost minut względem sezonu",
