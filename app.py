@@ -749,7 +749,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.16",
+    "Build: 3.17",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -765,6 +765,12 @@ _diag_lines = [
     "Drużyny z danymi obrony: " + str(st.session_state.get("opponent_stats_count", 0)),
     "ESPN Team Context: " + str((st.session_state.get("team_context_meta", {}) or {}).get("status", "NO DATA")) + " | pobrano: " + str((st.session_state.get("team_context_meta", {}) or {}).get("received", 0)) + "/" + str((st.session_state.get("team_context_meta", {}) or {}).get("requested", 0)) + " | timeout: " + str((st.session_state.get("team_context_meta", {}) or {}).get("timed_out", 0)),
     "ESPN Team Context błędy/schema: " + str((st.session_state.get("team_context_meta", {}) or {}).get("errors", [])),
+    "PBP Stats opponent totals: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("status", "NOT RUN"))
+        + " | drużyny: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("received_teams", 0))
+        + " | pola rozpoznane: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("recognized_provider_fields", []))
+        + " | metryki: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("output_metrics", []))
+        + " | błędy: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("errors", [])),
+    "Pokrycie defensywy rynkowej PBP: " + str((st.session_state.get("team_context_meta", {}) or {}).get("market_defense_coverage", {})),
     "PBP Stats Team Context: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats", {}).get("status", "NOT RUN"))
         + " | pace: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats", {}).get("team_pace_received", 0))
         + " | defense: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats", {}).get("opponent_defense_received", 0))
