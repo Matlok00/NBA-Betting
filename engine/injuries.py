@@ -1,8 +1,8 @@
 """Injury / availability layer.
 
-Source: ESPN injuries feed (current state only). A single source can at best be
-PARTIALLY VERIFIED; it is never labelled VERIFIED. The official NBA injury report
-PDF remains a planned second source.
+Sources: ESPN injuries feed and the official NBA injury report. Matching designations
+retain source provenance; disagreements become CONFLICTING and are excluded.
+A missing row is never interpreted as AVAILABLE.
 
 Policy (from the project spec): OUT, DOUBTFUL and QUESTIONABLE players are excluded
 from recommendations until availability is confirmed. ESPN's "Day-To-Day" is ambiguous
