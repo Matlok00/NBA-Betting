@@ -5,7 +5,7 @@ rested, suspended, or a coach's DNP. The estimator therefore requires repeated s
 shrinks effects heavily, and caps the total minutes redistributed.
 """
 import math
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 import pandas as pd
 
 ROTATION_ENGINE_VERSION = 2
@@ -105,13 +105,14 @@ def build_rotation_history(game_logs, roster, as_of_date=None, min_players_per_g
                     split > 0
                     and pd.Timedelta(0) < game["game_date"] - dates[split - 1] <= window
                 )
+                after_split = bisect_right(dates, game["game_date"])
                 has_after = (
-                    split < len(dates)
-                    and pd.Timedelta(0) < dates[split] - game["game_date"] <= window
+                    after_split < len(dates)
+                    and pd.Timedelta(0) < dates[after_split] - game["game_date"] <= window
                 )
                 if has_before and has_after:
                     nearby_before[teammate_id] = dates[split - 1]
-                    nearby_after[teammate_id] = dates[split]
+                    nearby_after[teammate_id] = dates[after_split]
             active_ids = set(nearby_before) & set(nearby_after)
             active_ids |= (game["appeared_ids"] & team_roster_ids)
             absent_ids = active_ids - game["appeared_ids"]
