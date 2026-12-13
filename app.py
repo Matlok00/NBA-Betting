@@ -717,61 +717,61 @@ st.caption("Dane ESPN są pobierane osobno dla drużyn i zawodników. Brak danyc
 
 st.subheader("📋 Raport diagnostyczny NBA EDGE ENGINE")
 st.caption("Raport techniczny po skanowaniu. Kopiowanie: kliknij ikonę w prawym górnym rogu bloku tekstowego.")
-    _diag_proj = st.session_state.get("projections")
-    if not isinstance(_diag_proj, pd.DataFrame):
-        _diag_proj = pd.DataFrame()
-    _diag_dq = st.session_state.get("data_quality", {}) or {}
-    _diag_rotation = st.session_state.get("rotation_meta", {}) or {}
-    _diag_injury = st.session_state.get("injury_meta", {}) or {}
-    _diag_recent = st.session_state.get("recent_match", {}) or {}
-    _diag_fallback = st.session_state.get("recent_fallback_meta", {}) or {}
-    _diag_timing = st.session_state.get("nba_timings", {}) or {}
-    _diag_lines = [
-        "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
-        "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-        "Build: 3.3",
-        "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
-        "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
-        "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
-        "Zawodnicy po walidacji rosteru: " + str(_diag_dq.get("unique_players", 0)),
-        "Drużyny oczekiwane / znalezione: " + str(len(_diag_dq.get("expected_teams", []))) + " / " + str(len(_diag_dq.get("found_teams", []))),
-        "Brakujące drużyny: " + (", ".join(_diag_dq.get("missing_teams", [])) or "BRAK"),
-        "Nieoczekiwane drużyny: " + (", ".join(_diag_dq.get("unexpected_teams", [])) or "BRAK"),
-        "Odrzucone rekordy rosteru: " + str(_diag_dq.get("rows_dropped", 0)),
-        "Duplikaty ID / niepoprawne ID: " + str(_diag_dq.get("duplicate_ids", 0)) + " / " + str(_diag_dq.get("invalid_ids", 0)),
-        "Dane formy L5 / L10: " + str(st.session_state.get("recent5_count", 0)) + " / " + str(st.session_state.get("recent10_count", 0)),
-        "ESPN fallback użyty: " + str(_diag_fallback.get("used", False)) + " | pobrano: " + str(_diag_fallback.get("received", 0)) + "/" + str(_diag_fallback.get("requested", 0)) + " | timeout: " + str(_diag_fallback.get("timed_out", 0)),
-        "Drużyny z danymi tempa: " + str(st.session_state.get("team_stats_count", 0)),
-        "Drużyny z danymi obrony: " + str(st.session_state.get("opponent_stats_count", 0)),
-        "Status kontuzji: " + str(_diag_injury.get("status", "NO DATA")) + " | rekordy: " + str(_diag_injury.get("rows", 0)),
-        "Rotacja historyczna: " + str(_diag_rotation.get("status", "NO DATA")) + " | team-games: " + str(_diag_rotation.get("team_games", 0)) + " | player-games: " + str(_diag_rotation.get("history_rows", 0)) + " | skorygowani: " + str(_diag_rotation.get("adjusted_players", 0)),
-        "Czasówki źródeł: " + (str(_diag_timing) if _diag_timing else "NO DATA"),
-        "Liczba projekcji: " + str(len(_diag_proj)),
-    ]
-    if not _diag_proj.empty:
-        if "Market" in _diag_proj.columns:
-            _diag_market_counts = _diag_proj.groupby("Market").size().to_dict()
-            _diag_lines.append("Projekcje według rynku: " + ", ".join(f"{k}={v}" for k, v in sorted(_diag_market_counts.items())))
-        if "Projection quality" in _diag_proj.columns:
-            _diag_quality = _diag_proj["Projection quality"].fillna("NO DATA").value_counts().to_dict()
-            _diag_lines.append("Jakość projekcji: " + ", ".join(f"{k}={v}" for k, v in _diag_quality.items()))
-        if "Recommendation status" in _diag_proj.columns:
-            _diag_status = _diag_proj["Recommendation status"].fillna("NO DATA").value_counts().to_dict()
-            _diag_lines.append("Status rekomendacji: " + ", ".join(f"{k}={v}" for k, v in _diag_status.items()))
-        if "Minutes confidence" in _diag_proj.columns:
-            _diag_minutes = _diag_proj["Minutes confidence"].fillna("NO DATA").value_counts().to_dict()
-            _diag_lines.append("Wiarygodność minut: " + ", ".join(f"{k}={v}" for k, v in _diag_minutes.items()))
-        _diag_adjustments = pd.to_numeric(_diag_proj.get("Injury minutes adjustment", pd.Series(dtype=float)), errors="coerce").fillna(0)
-        _diag_lines.append("Projekcje z korektą minut >0.1: " + str(int((_diag_adjustments.abs() > 0.1).sum())))
-    for _diag_period, _diag_report in _diag_recent.items():
-        _diag_lines.append("Pokrycie " + str(_diag_period) + ": " + str(_diag_report.get("matched", 0)) + "/" + str(_diag_report.get("espn_players", 0)) + " | NBA Stats: " + str(_diag_report.get("nba_stats_matched", 0)) + " | ESPN logs: " + str(_diag_report.get("fallback_matched", 0)))
-    for _diag_error in (st.session_state.get("source_errors", []) or [])[:12]:
-        _diag_lines.append("BŁĄD ŹRÓDŁA: " + str(_diag_error))
-    for _diag_error in (st.session_state.get("recent_errors", []) or [])[:8]:
-        _diag_lines.append("BŁĄD FORMY: " + str(_diag_error))
-    for _diag_error in (st.session_state.get("team_data_errors", []) or [])[:8]:
-        _diag_lines.append("BŁĄD DANYCH DRUŻYN: " + str(_diag_error))
-    if st.session_state.get("scan_error"):
-        _diag_lines.append("BŁĄD SKANU: " + str(st.session_state.get("scan_error")))
-    st.code("\n".join(_diag_lines), language=None)
+_diag_proj = st.session_state.get("projections")
+if not isinstance(_diag_proj, pd.DataFrame):
+    _diag_proj = pd.DataFrame()
+_diag_dq = st.session_state.get("data_quality", {}) or {}
+_diag_rotation = st.session_state.get("rotation_meta", {}) or {}
+_diag_injury = st.session_state.get("injury_meta", {}) or {}
+_diag_recent = st.session_state.get("recent_match", {}) or {}
+_diag_fallback = st.session_state.get("recent_fallback_meta", {}) or {}
+_diag_timing = st.session_state.get("nba_timings", {}) or {}
+_diag_lines = [
+    "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
+    "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
+    "Build: 3.3",
+    "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
+    "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
+    "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
+    "Zawodnicy po walidacji rosteru: " + str(_diag_dq.get("unique_players", 0)),
+    "Drużyny oczekiwane / znalezione: " + str(len(_diag_dq.get("expected_teams", []))) + " / " + str(len(_diag_dq.get("found_teams", []))),
+    "Brakujące drużyny: " + (", ".join(_diag_dq.get("missing_teams", [])) or "BRAK"),
+    "Nieoczekiwane drużyny: " + (", ".join(_diag_dq.get("unexpected_teams", [])) or "BRAK"),
+    "Odrzucone rekordy rosteru: " + str(_diag_dq.get("rows_dropped", 0)),
+    "Duplikaty ID / niepoprawne ID: " + str(_diag_dq.get("duplicate_ids", 0)) + " / " + str(_diag_dq.get("invalid_ids", 0)),
+    "Dane formy L5 / L10: " + str(st.session_state.get("recent5_count", 0)) + " / " + str(st.session_state.get("recent10_count", 0)),
+    "ESPN fallback użyty: " + str(_diag_fallback.get("used", False)) + " | pobrano: " + str(_diag_fallback.get("received", 0)) + "/" + str(_diag_fallback.get("requested", 0)) + " | timeout: " + str(_diag_fallback.get("timed_out", 0)),
+    "Drużyny z danymi tempa: " + str(st.session_state.get("team_stats_count", 0)),
+    "Drużyny z danymi obrony: " + str(st.session_state.get("opponent_stats_count", 0)),
+    "Status kontuzji: " + str(_diag_injury.get("status", "NO DATA")) + " | rekordy: " + str(_diag_injury.get("rows", 0)),
+    "Rotacja historyczna: " + str(_diag_rotation.get("status", "NO DATA")) + " | team-games: " + str(_diag_rotation.get("team_games", 0)) + " | player-games: " + str(_diag_rotation.get("history_rows", 0)) + " | skorygowani: " + str(_diag_rotation.get("adjusted_players", 0)),
+    "Czasówki źródeł: " + (str(_diag_timing) if _diag_timing else "NO DATA"),
+    "Liczba projekcji: " + str(len(_diag_proj)),
+]
+if not _diag_proj.empty:
+    if "Market" in _diag_proj.columns:
+        _diag_market_counts = _diag_proj.groupby("Market").size().to_dict()
+        _diag_lines.append("Projekcje według rynku: " + ", ".join(f"{k}={v}" for k, v in sorted(_diag_market_counts.items())))
+    if "Projection quality" in _diag_proj.columns:
+        _diag_quality = _diag_proj["Projection quality"].fillna("NO DATA").value_counts().to_dict()
+        _diag_lines.append("Jakość projekcji: " + ", ".join(f"{k}={v}" for k, v in _diag_quality.items()))
+    if "Recommendation status" in _diag_proj.columns:
+        _diag_status = _diag_proj["Recommendation status"].fillna("NO DATA").value_counts().to_dict()
+        _diag_lines.append("Status rekomendacji: " + ", ".join(f"{k}={v}" for k, v in _diag_status.items()))
+    if "Minutes confidence" in _diag_proj.columns:
+        _diag_minutes = _diag_proj["Minutes confidence"].fillna("NO DATA").value_counts().to_dict()
+        _diag_lines.append("Wiarygodność minut: " + ", ".join(f"{k}={v}" for k, v in _diag_minutes.items()))
+    _diag_adjustments = pd.to_numeric(_diag_proj.get("Injury minutes adjustment", pd.Series(dtype=float)), errors="coerce").fillna(0)
+    _diag_lines.append("Projekcje z korektą minut >0.1: " + str(int((_diag_adjustments.abs() > 0.1).sum())))
+for _diag_period, _diag_report in _diag_recent.items():
+    _diag_lines.append("Pokrycie " + str(_diag_period) + ": " + str(_diag_report.get("matched", 0)) + "/" + str(_diag_report.get("espn_players", 0)) + " | NBA Stats: " + str(_diag_report.get("nba_stats_matched", 0)) + " | ESPN logs: " + str(_diag_report.get("fallback_matched", 0)))
+for _diag_error in (st.session_state.get("source_errors", []) or [])[:12]:
+    _diag_lines.append("BŁĄD ŹRÓDŁA: " + str(_diag_error))
+for _diag_error in (st.session_state.get("recent_errors", []) or [])[:8]:
+    _diag_lines.append("BŁĄD FORMY: " + str(_diag_error))
+for _diag_error in (st.session_state.get("team_data_errors", []) or [])[:8]:
+    _diag_lines.append("BŁĄD DANYCH DRUŻYN: " + str(_diag_error))
+if st.session_state.get("scan_error"):
+    _diag_lines.append("BŁĄD SKANU: " + str(st.session_state.get("scan_error")))
+st.code("\n".join(_diag_lines), language=None)
 
