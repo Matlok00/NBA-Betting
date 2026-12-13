@@ -287,6 +287,121 @@ def fetch_espn_player_recent_form(player_records, season_year, max_workers=24, b
     )
 
 
+
+def _parse_espn_rotation_gamelog(payload, player_id, player_name, team_abbr):
+    """Return one row per played game from ESPN's athlete Web API v3 gamelog."""
+    labels = [str(x).strip().upper() for x in (payload.get("labels") or payload.get("names") or [])]
+    events_payload = payload.get("events") or {}
+    event_rows = []
+    if isinstance(events_payload, dict):
+        for season_type in payload.get("seasonTypes") or []:
+            display = str(season_type.get("displayName", "")).lower()
+            if display and "regular" not in display:
+                continue
+            for category in season_type.get("categories") or []:
+                for item in category.get("events") or []:
+                    event_id = str(item.get("eventId") or "")
+                    event_rows.append((event_id, events_payload.get(event_id) or {}, item.get("stats") or []))
+    elif isinstance(events_payload, list):
+        event_rows = [(str(event.get("id") or event.get("eventId") or ""),
+                       event, event.get("stats") or [])
+                      for event in events_payload if isinstance(event, dict)]
+
+    aliases = {"MIN": "MIN", "MINUTES": "MIN", "PTS": "PTS", "POINTS": "PTS",
+               "REB": "REB", "REBOUNDS": "REB", "AST": "AST", "ASSISTS": "AST",
+               "STL": "STL", "BLK": "BLK", "FG": "FG", "3PT": "3PT", "3P": "3PT",
+               "FT": "FT", "GS": "GS", "STARTS": "GS"}
+    rows = []
+    for event_id, event, raw_stats in event_rows:
+        if not event_id or not isinstance(raw_stats, (list, tuple)) or not raw_stats:
+            continue
+        row_labels = labels[-len(raw_stats):]
+        if len(row_labels) != len(raw_stats):
+            continue
+        values = {}
+        for label, raw in zip(row_labels, raw_stats):
+            key = aliases.get(label)
+            try:
+                if key == "MIN":
+                    minute_text = str(raw).strip()
+                    if ":" in minute_text:
+                        minute_part, second_part = minute_text.split(":", 1)
+                        values["MIN"] = float(minute_part) + float(second_part) / 60.0
+                    else:
+                        values["MIN"] = float(minute_text.replace(",", ""))
+                elif key in ("FG", "3PT", "FT"):
+                    made, attempted = str(raw).split("-", 1)
+                    values[key + "M"] = float(made)
+                    values[key + "A"] = float(attempted)
+                elif key:
+                    values[key] = float(str(raw).replace(",", ""))
+            except (TypeError, ValueError):
+                continue
+        if values.get("MIN", 0) <= 0:
+            continue
+        opponent = event.get("opponent") or {}
+        rows.append({
+            "PLAYER_ID": str(player_id), "PLAYER_NAME": str(player_name),
+            "TEAM_ABBREVIATION": str(team_abbr).upper(),
+            "EVENT_ID": event_id,
+            "GAME_DATE": event.get("gameDate") or event.get("date") or "",
+            "OPPONENT": opponent.get("abbreviation") or opponent.get("displayName") or "",
+            "MIN": values.get("MIN"),
+            "PTS": values.get("PTS"), "REB": values.get("REB"), "AST": values.get("AST"),
+            "GS": values.get("GS"),
+        })
+    return rows
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_espn_rotation_game_logs(player_records, season_year, max_workers=24,
+                                  budget_seconds=35):
+    """Fetch current-season per-game logs for rotation history; partial data is explicit."""
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    end_year = int(str(season_year).split("-")[0]) + 1
+    records = list(player_records or [])
+    if not records:
+        return pd.DataFrame(), {"requested": 0, "received": 0, "timed_out": 0,
+                                "errors": [], "status": "NO DATA"}
+
+    def fetch_one(record):
+        player_id, name, team = record
+        url = f"https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{player_id}/gamelog"
+        response = requests.get(
+            url, params={"season": end_year, "seasontype": 2},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.1)"},
+            timeout=(3, 8)
+        )
+        response.raise_for_status()
+        return _parse_espn_rotation_gamelog(response.json(), player_id, name, team)
+
+    rows, errors = [], []
+    pool = ThreadPoolExecutor(max_workers=max(1, min(int(max_workers), 32)))
+    futures = {pool.submit(fetch_one, record): record for record in records}
+    done, pending = wait(futures, timeout=max(1, int(budget_seconds)))
+    received = 0
+    for future in done:
+        record = futures[future]
+        try:
+            player_rows = future.result()
+            rows.extend(player_rows)
+            if player_rows:
+                received += 1
+        except Exception as exc:
+            errors.append(f"{record[1]} ({record[0]}): {type(exc).__name__}: {exc}")
+    for future in pending:
+        future.cancel()
+    pool.shutdown(wait=False, cancel_futures=True)
+    frame = pd.DataFrame(rows)
+    return frame, {
+        "requested": len(records), "received": received, "timed_out": len(pending),
+        "errors": errors[:20],
+        "status": "OK" if received == len(records) else ("PARTIAL" if received else "UNAVAILABLE"),
+        "game_rows": len(frame),
+    }
+
+
 # ESPN roster/stat parsing is implemented in app.py for the mobile MVP.
 # Keep this adapter available for other imports, using the same validated ESPN response shape.
 ESPN_WEB = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba"
