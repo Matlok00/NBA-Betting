@@ -299,10 +299,13 @@ def test_app_runs_advanced_direct_matchup_and_synergy_enrichment(patched):
     manual_match, manual_report = match_playtype_players_to_espn(
         at.session_state["current_roster"], offense.copy()
     )
-    assert len(manual_match) == 1, (
-        f"roster={at.session_state['current_roster'][['PLAYER_ID','PLAYER_NAME','TEAM_ABBREVIATION']].to_dict('records')}; "
-        f"report={manual_report}"
+    assert len(manual_match) == 3, (
+        f"expected all three Synergy play-type rows for the one matched player; "
+        f"rows={len(manual_match)}, report={manual_report}"
     )
+    assert manual_match["PLAYER_ID"].astype(str).nunique() == 1
+    assert manual_match["PLAYER_ID"].astype(str).iloc[0] == "111"
+    assert manual_report["matched"] == 1
     before = at.session_state["projections"]
     before_pts = before[(before["Player"] == "Austin Reaves") & (before["Market"] == "PTS")].iloc[0]["Projection"]
     matchup_button = next(
