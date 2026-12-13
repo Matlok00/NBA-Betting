@@ -120,7 +120,7 @@ def test_stale_projection_module_in_memory_is_reloaded(patched):
     at.run()
     assert not at.exception, [e.value for e in at.exception]
     assert not at.error
-    assert projections.PROJECTION_API_VERSION >= 10                  # app reloaded it
+    assert projections.PROJECTION_API_VERSION >= 11                  # app reloaded it
     assert "recent_stats_5" in projections.build_player_projections.__code__.co_varnames
 
 
@@ -166,3 +166,11 @@ def test_injury_feed_outage_is_loud_and_does_not_mark_players_healthy(patched):
     assert set(proj["Availability"]) == {"NO DATA"}
     assert not proj["Eligible"].any()
     assert set(proj["Recommendation status"]) == {"EXCLUDED — AVAILABILITY"}
+
+
+def test_diagnostic_report_is_visible_without_expanding_an_expander(patched):
+    at = AppTest.from_file(str(APP_PATH), default_timeout=60)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("Raport diagnostyczny NBA EDGE ENGINE" in item.value for item in at.subheader)
+    assert any("NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY" in item.value for item in at.code)
