@@ -144,7 +144,7 @@ def test_rotation_opportunity_reports_observed_uptick_without_fabricating_adjust
     out = apply_availability(projection, inj, players=players_frame())
     row = out.iloc[0]
     assert row["Rotation opportunity status"] == "OBSERVED MINUTES UPTICK — CAUSAL LINK UNVERIFIED"
-    assert row["Observed minutes uplift vs season"] == 3.0
+    assert row["Projected minutes uplift vs season"] == 3.0
     assert row["Applied injury minutes adjustment"] == 0.0
 
 
