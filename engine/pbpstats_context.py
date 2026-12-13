@@ -279,7 +279,11 @@ def parse_pbpstats_opponent_totals(payload, team_stats, expected_teams=None):
             row["OPP_FG3_PCT"] = 100.0 * row["OPP_FG3M"] / row["OPP_FG3A"]
         if row.get("OPP_FGA", 0) > 0 and "OPP_FGM" in row:
             row["OPP_FG_PCT"] = 100.0 * row["OPP_FGM"] / row["OPP_FGA"]
-        if len(row) > 3:
+        has_defensive_metric = any(
+            key.startswith("OPP_") and key != "OPP_PACE"
+            for key in row
+        ) or "DEF_RATING" in row
+        if has_defensive_metric:
             output.append(row)
             normalization_by_team[abbr] = denominator_mode
 
