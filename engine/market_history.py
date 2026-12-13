@@ -9,6 +9,8 @@ import math
 import numpy as np
 import pandas as pd
 
+MARKET_HISTORY_VERSION = 1
+
 REQUIRED_LINE_COLUMNS = {
     "PLAYER_ID", "EVENT_ID", "GAME_START_UTC", "CAPTURED_AT_UTC",
     "Market", "Line", "Odds", "Bookmaker",
