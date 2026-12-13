@@ -270,7 +270,7 @@ def test_fga_and_three_point_makes_use_same_shot_model_when_available():
 
 
 
-def test_player_tracking_opportunities_adjust_assists_and_rebounds():
+def test_player_tracking_opportunities_are_shadow_only_until_oos_validation():
     players = espn_players()
     base = build_player_projections(players, opponent_by_team={"LAL": "DEN"})
     tracking = pd.DataFrame([{
@@ -293,11 +293,17 @@ def test_player_tracking_opportunities_adjust_assists_and_rebounds():
     assert ast["Potential assist conversion %"] == 56.7
     assert reb["Projected rebound chances"] > 0
     assert reb["Rebound chance conversion %"] == 50.0
-    assert ast["Tracking blend weight %"] > 0
-    assert reb["Tracking blend weight %"] > 0
-    assert ast["Projection"] != base_rows["AST"]["Projection"]
-    assert reb["Projection"] != base_rows["REB"]["Projection"]
-    assert "PLAYER TRACKING APPLIED" in ast["Projection quality"]
+    assert ast["Tracking blend weight %"] == 0
+    assert reb["Tracking blend weight %"] == 0
+    assert ast["Opportunity research weight %"] > 0
+    assert reb["Opportunity research weight %"] > 0
+    assert ast["Opportunity shadow projection"] > 0
+    assert reb["Opportunity shadow projection"] > 0
+    assert ast["Opportunity shadow status"] == "SHADOW ONLY — NOT VALIDATED OOS"
+    assert reb["Opportunity shadow status"] == "SHADOW ONLY — NOT VALIDATED OOS"
+    assert ast["Projection"] == base_rows["AST"]["Projection"]
+    assert reb["Projection"] == base_rows["REB"]["Projection"]
+    assert "OPPORTUNITY SHADOW ONLY" in ast["Projection quality"]
 
 
 def test_tracking_with_insufficient_sample_does_not_change_projection():
