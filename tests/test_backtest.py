@@ -72,3 +72,57 @@ def test_calibration_only_uses_prior_out_of_sample_errors():
 def test_invalid_or_empty_input_returns_empty_outputs():
     forecasts, metrics = walk_forward_backtest(pd.DataFrame())
     assert forecasts.empty and metrics.empty
+
+
+
+def test_empirical_volatility_uses_paired_composite_game_logs_and_cutoff():
+    from engine.backtest import apply_empirical_volatility
+
+    logs = sample_logs(14)
+    projections = pd.DataFrame([
+        {"Player ID":"p1","Market":"PTS","Estimated SD":7.0,"Volatility status":"PROXY"},
+        {"Player ID":"p1","Market":"PRA","Estimated SD":pd.NA,
+         "Volatility status":"NO DATA — COMPOSITE"},
+    ])
+    cutoff = "2026-11-11T00:00:00Z"
+    result, meta = apply_empirical_volatility(
+        projections, logs, as_of_date=cutoff, min_games=8, window=20
+    )
+    eligible = logs[pd.to_datetime(logs["GAME_DATE"], utc=True) < pd.Timestamp(cutoff)]
+    expected_pra_sd = (eligible["PTS"] + eligible["REB"] + eligible["AST"]).std(ddof=1)
+    composite = result[result["Market"] == "PRA"].iloc[0]
+    assert composite["Estimated SD"] == round(expected_pra_sd, 2)
+    assert "NOT OOS CALIBRATED" in composite["Volatility status"]
+    assert meta["updated"] == 2
+
+
+def test_empirical_volatility_does_not_use_future_games():
+    from engine.backtest import apply_empirical_volatility
+
+    logs = sample_logs(14)
+    projections = pd.DataFrame([
+        {"Player ID":"p1","Market":"PTS","Estimated SD":7.0,"Volatility status":"PROXY"}
+    ])
+    first, _ = apply_empirical_volatility(
+        projections, logs, as_of_date="2026-11-11T00:00:00Z", min_games=8
+    )
+    altered = logs.copy()
+    altered.loc[altered["EVENT_ID"] == "g13", "PTS"] = 10000
+    second, _ = apply_empirical_volatility(
+        projections, altered, as_of_date="2026-11-11T00:00:00Z", min_games=8
+    )
+    assert first.loc[0, "Estimated SD"] == second.loc[0, "Estimated SD"]
+
+
+def test_empirical_volatility_keeps_proxy_when_sample_is_too_small():
+    from engine.backtest import apply_empirical_volatility
+
+    projections = pd.DataFrame([
+        {"Player ID":"p1","Market":"PTS","Estimated SD":6.5,"Volatility status":"PROXY"}
+    ])
+    result, meta = apply_empirical_volatility(
+        projections, sample_logs(5), min_games=8
+    )
+    assert result.loc[0, "Estimated SD"] == 6.5
+    assert result.loc[0, "Volatility status"] == "PROXY"
+    assert meta["updated"] == 0
