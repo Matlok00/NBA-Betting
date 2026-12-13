@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.54
+# NBA EDGE ENGINE — Build 3.55
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -579,3 +579,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - This prevents stale imported references in injury, roster, player-matching and matchup modules after a Streamlit rerun or redeploy.
 - The roster validator retains its own version guard as a second line of protection.
 - This is a module lifecycle fix; source data and player projections are not modified.
+
+
+## Build 3.55 — team metric coverage validation
+- Team-context fallback activation now checks which slate teams have actual finite PACE and opponent-points values, not just how many rows the provider returned.
+- A complete-looking table with missing metric cells now triggers the ESPN fallback; missing values are not mistaken for coverage.
+- The same canonical metric-coverage helper is used for initial, intermediate and final coverage diagnostics.
+- Added tests for full-row tables with null metric cells.
