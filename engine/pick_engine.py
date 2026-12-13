@@ -62,8 +62,10 @@ def classify_pick_candidates(edge_results, min_odds=MIN_ODDS,
             reasons.append(f"kurs {odds:.2f} spełnia minimum")
         if not _starts(volatility, "CALIBRATED") or _starts(volatility, "NOT CALIBRATED"):
             blockers.append("zmienność nie jest skalibrowana OOS")
-        if not _starts(probability_status, "CALIBRATED INPUT"):
-            blockers.append("prawdopodobieństwo nie ma potwierdzonego statusu kalibracji")
+        # "CALIBRATED INPUT" only describes the SD input; it does not prove
+        # that the resulting Poisson/NB/normal outcome probabilities are calibrated.
+        if not _starts(probability_status, "CALIBRATED PROBABILITY"):
+            blockers.append("rozkład prawdopodobieństwa nie przeszedł kalibracji OOS dla tego rynku")
         if not _starts(quality, "CONTEXTUAL"):
             blockers.append("projekcja nie ma pełnej jakości CONTEXTUAL")
         if not _starts(minutes, "HIGH"):
