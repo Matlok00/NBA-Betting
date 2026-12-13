@@ -127,3 +127,30 @@ def test_reconcile_does_not_invent_available_for_missing_player():
     merged = reconcile_injury_sources(espn, official)
     assert len(merged) == 1
     assert merged.iloc[0]["STATUS"] == "OUT"
+
+
+
+def test_official_pdf_parser_recognises_valid_table_with_no_player_designations(monkeypatch):
+    class Page:
+        def extract_tables(self):
+            return [[
+                ["Game Date", "Team", "Player Name", "Current Status", "Reason"],
+                ["12/13/2026", "Los Angeles Lakers", "", "", "NOT YET SUBMITTED"],
+            ]]
+
+    class Pdf:
+        pages = [Page()]
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    class PdfPlumber:
+        @staticmethod
+        def open(_):
+            return Pdf()
+
+    monkeypatch.setitem(__import__("sys").modules, "pdfplumber", PdfPlumber)
+    frame = parse_official_injury_pdf(b"%PDF-empty-report")
+    assert frame.empty
+    assert frame.attrs["table_detected"] is True
