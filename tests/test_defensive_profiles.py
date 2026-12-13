@@ -38,7 +38,7 @@ def test_full_league_archetype_defense_finds_injected_matchup_signals():
                          & (profile["Archetype"] == "RIM_PROTECTOR")].iloc[0]
     atl_creator = profile[(profile["Opponent"] == "ATL")
                           & (profile["Archetype"] == "PRIMARY_CREATOR")].iloc[0]
-    assert atl_center["Archetype REB factor"] > 1.15
+    assert atl_center["REB factor"] > 1.15
     assert atl_creator["AST factor"] < .85
     assert atl_center["Status"] == "SUFFICIENT SLATE SAMPLE"
 
