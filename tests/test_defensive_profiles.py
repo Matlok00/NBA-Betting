@@ -38,7 +38,7 @@ def test_full_league_archetype_defense_finds_injected_matchup_signals():
                          & (profile["Archetype"] == "RIM_PROTECTOR")].iloc[0]
     atl_creator = profile[(profile["Opponent"] == "ATL")
                           & (profile["Archetype"] == "PRIMARY_CREATOR")].iloc[0]
-    assert atl_center["REB factor"] > 1.15
+    assert atl_center["Archetype REB factor"] > 1.15
     assert atl_creator["AST factor"] < .85
     assert atl_center["Status"] == "SUFFICIENT SLATE SAMPLE"
 
@@ -106,10 +106,10 @@ def test_archetype_context_attaches_explainable_factors_without_changing_project
     first = attach_archetype_defense_context(projections, roster, profile)
     second = attach_archetype_defense_context(first, roster, profile)
     assert first.iloc[0]["Archetype"] == "RIM_PROTECTOR"
-    assert first.iloc[0]["REB factor"] > 1.15
+    assert first.iloc[0]["Archetype REB factor"] > 1.15
     assert first.iloc[0]["Projection"] == 9.5
     assert second.iloc[0]["Projection"] == 9.5
-    assert second.iloc[0]["REB factor"] == first.iloc[0]["REB factor"]
+    assert second.iloc[0]["Archetype REB factor"] == first.iloc[0]["Archetype REB factor"]
 
 
 def test_archetype_classifier_fallback_is_explicit_two_way_wing():
