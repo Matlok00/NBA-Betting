@@ -435,6 +435,8 @@ if games:
                                 rotation_meta["fetch"] = rotation_fetch_meta
                             elif out_teams:
                                 rotation_meta["status"] = "ROTATION SOURCE UNAVAILABLE"
+                        if injury_meta.get("status") != "OK":
+                            rotation_meta["status"] = "NO DATA — INJURY FEED UNAVAILABLE"
                         st.session_state.rotation_meta = rotation_meta
 
                         result=build_player_projections(
@@ -596,7 +598,8 @@ if not projections.empty:
             if p.get("Absent teammates"):
                 st.caption("Nieobecni koledzy (OUT): " + str(p["Absent teammates"]))
             st.caption("Rotacja: " + str(p.get("Rotation opportunity status", "NO DATA"))
-                       + " · korekta minut z absencji: " + str(p.get("Applied injury minutes adjustment", 0.0)) + " min")
+                       + " · korekta historyczna: " + str(p.get("Injury minutes adjustment", 0.0)) + " min")
+            st.caption("Dowód redystrybucji: " + str(p.get("Rotation adjustment status", "NO HISTORICAL SIGNAL")))
             with st.expander("Pełne statystyki i szczegóły modelu"):
                 st.write("**Statystyka, której dotyczy projekcja:** " + market_labels.get(market, market))
                 st.write("**Dane zawodnika i obliczenia dostępne w modelu:**")
