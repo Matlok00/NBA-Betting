@@ -104,7 +104,10 @@ def test_full_flow_excludes_injured_player_and_applies_form_and_matchup(patched)
     at = run_scan(None)
     assert not at.exception, [e.value for e in at.exception]
     titles = card_titles(at)
-    assert any("Austin Reaves (LAL)" in t for t in titles)
+    assert any("Austin Reaves (LAL)" in t for t in titles), (
+        f"titles={titles}; injury_meta={at.session_state.get('injury_meta')}; "
+        f"rows={at.session_state.get('projections', pd.DataFrame()).query('Player == \"Austin Reaves\"').head(2).to_dict('records')}"
+    )
     assert not any("LeBron James (LAL)" in t for t in titles)          # OUT -> excluded from cards
     excluded = [df.value for df in at.dataframe if "Availability" in df.value.columns]
     assert excluded and "LeBron James" in set(excluded[0]["Player"])   # but listed in the excluded section
