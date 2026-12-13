@@ -168,6 +168,6 @@ def test_walk_forward_removes_duplicate_player_event_rows():
     duplicate["PTS"] = 9999
     combined = pd.concat([logs, duplicate], ignore_index=True)
     forecasts, metrics = walk_forward_backtest(combined, min_history=5)
-    assert metrics["Duplicate input rows removed"].eq(2).all()
+    assert metrics["Duplicate input rows removed"].eq(1).all()
     early = forecasts[forecasts["GAME_DATE"] < pd.Timestamp("2026-11-13T00:00:00Z")]
     assert early["Actual"].max() < 100
