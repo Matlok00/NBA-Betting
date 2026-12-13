@@ -130,6 +130,26 @@ def test_most_restrictive_status_wins_for_duplicate_entries():
     assert out.iloc[0]["Availability"] == "DOUBTFUL" and not out.iloc[0]["Eligible"]
 
 
+
+def test_injury_team_conflict_is_excluded_and_not_assigned_as_teammate():
+    injuries = pd.DataFrame([
+        {"PLAYER_ID": "999", "PLAYER_NAME": "Healthy Guy", "TEAM_ABBREVIATION": "BOS",
+         "STATUS_RAW": "Out", "STATUS": "OUT", "DETAIL": "", "SOURCE": "ESPN", "FETCHED_AT": "t"},
+        {"PLAYER_ID": "1966", "PLAYER_NAME": "LeBron James", "TEAM_ABBREVIATION": "BOS",
+         "STATUS_RAW": "Out", "STATUS": "OUT", "DETAIL": "", "SOURCE": "ESPN", "FETCHED_AT": "t"},
+    ])
+    projections = pd.DataFrame([
+        proj("Healthy Guy", "999", "LAL"),
+        proj("Austin Reaves", "111", "LAL"),
+    ])
+    out = apply_availability(projections, injuries, players=players_frame())
+    healthy = out[out["Player"] == "Healthy Guy"].iloc[0]
+    reaves = out[out["Player"] == "Austin Reaves"].iloc[0]
+    assert healthy["Availability"] == "CONFLICTING"
+    assert not healthy["Eligible"]
+    assert reaves["Absent teammates"] == ""
+
+
 def test_empty_projections_pass_through():
     assert apply_availability(pd.DataFrame(), pd.DataFrame(columns=COLUMNS)).empty
     assert apply_availability(None, None) is None
