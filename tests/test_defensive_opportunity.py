@@ -9,28 +9,28 @@ def sample_projections():
             "Player ID": "1", "Opponent": "DEN", "Market": "PTS", "Projection": 25.0,
             "Position defense status": "SUFFICIENT SLATE SAMPLE",
             "Position defense team-games": 10, "Position defense players": 5,
-            "PTS factor": 1.20,
+            "Position PTS factor": 1.20,
             "Archetype defense status": "SUFFICIENT SLATE SAMPLE",
             "Archetype defense team-games": 12, "Archetype defense players": 6,
-            "PTS factor": 1.15,
+            "Archetype PTS factor": 1.15,
         },
         {
             "Player ID": "1", "Opponent": "DEN", "Market": "REB", "Projection": 8.0,
             "Position defense status": "SUFFICIENT SLATE SAMPLE",
             "Position defense team-games": 10, "Position defense players": 5,
-            "REB factor": 0.80,
+            "Position REB factor": 0.80,
             "Archetype defense status": "SUFFICIENT SLATE SAMPLE",
             "Archetype defense team-games": 12, "Archetype defense players": 6,
-            "REB factor": 0.90,
+            "Archetype REB factor": 0.90,
         },
         {
             "Player ID": "1", "Opponent": "DEN", "Market": "AST", "Projection": 6.0,
             "Position defense status": "INSUFFICIENT SAMPLE",
             "Position defense team-games": 3, "Position defense players": 2,
-            "AST factor": 1.40,
+            "Position AST factor": 1.40,
             "Archetype defense status": "SUFFICIENT SLATE SAMPLE",
             "Archetype defense team-games": 12, "Archetype defense players": 6,
-            "AST factor": 1.10,
+            "Archetype AST factor": 1.10,
         },
         {"Player ID": "1", "Opponent": "DEN", "Market": "PRA", "Projection": 39.0},
     ])
@@ -79,7 +79,7 @@ def test_no_qualified_role_sample_returns_neutral_shadow():
         "Player ID": "2", "Opponent": "BOS", "Market": "REB", "Projection": 10.0,
         "Position defense status": "INSUFFICIENT SAMPLE",
         "Position defense team-games": 2, "Position defense players": 1,
-        "REB factor": 1.50,
+        "Position REB factor": 1.50,
     }])
     result = attach_defensive_opportunity_shadow(frame)
     row = result.iloc[0]
