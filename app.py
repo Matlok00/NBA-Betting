@@ -42,6 +42,10 @@ from engine.matchups import (
 from engine.position_defense import (
     build_position_defense_profile, attach_position_defense_context
 )
+import engine.defensive_opportunity as defensive_opportunity_module
+if getattr(defensive_opportunity_module, "DEFENSIVE_OPPORTUNITY_VERSION", 0) < 1:
+    importlib.reload(defensive_opportunity_module)
+attach_defensive_opportunity_shadow = defensive_opportunity_module.attach_defensive_opportunity_shadow
 from engine.defensive_profiles import (
     build_archetype_defense_profile, build_player_archetype_map,
     attach_archetype_defense_context
@@ -299,7 +303,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.21 • Opportunity Engine • Opponent Totals per Game • Position + Archetype Defense")
+st.caption("Build 3.22 • Defensive Opportunity Shadow • Tracking Opportunity Engine")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -766,7 +770,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.21",
+    "Build: 3.22",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -1073,6 +1077,13 @@ if not projections.empty:
                     "Tracking blend weight %": "Waga danych trackingowych w projekcji (%)",
                     "Opportunity conversion source": "Źródło danych konwersji okazji",
                     "Opportunity-based projection": "Projekcja z okazji przed połączeniem z bazą",
+                    "Defensive opportunity factor": "Korekta defensywna archetypu/pozycji",
+                    "Defensive opportunity adjustment %": "Zmiana shadow względem głównej projekcji (%)",
+                    "Role-adjusted shadow projection": "Projekcja shadow po korekcie roli i pozycji",
+                    "Defensive opportunity status": "Status sygnału defensywnego",
+                    "Defensive evidence sources": "Źródła sygnału defensywnego",
+                    "Position defense reliability": "Wiarygodność próbki pozycyjnej",
+                    "Archetype defense reliability": "Wiarygodność próbki archetypu",
                     "Fair line": "Linia odniesienia modelu — nie linia bukmachera",
                     "Volatility status": "Status zmienności",
                     "Projected minutes": "Przewidywane minuty",
@@ -1149,7 +1160,8 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                         records, season_for_date(game_date), max_workers=24, budget_seconds=45
                     )
                 position_profile, position_profile_meta = build_position_defense_profile(
-                    position_logs, roster_for_positions, min_team_games=5, min_players=3
+                    position_logs, roster_for_positions, min_team_games=5, min_players=3,
+                    as_of_date=game_date
                 )
                 archetype_profile, archetype_meta = build_archetype_defense_profile(
                     position_logs, roster_for_positions, as_of_date=game_date,
@@ -1174,6 +1186,18 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                 enriched_positions = attach_archetype_defense_context(
                     enriched_positions, roster_with_roles, archetype_profile
                 )
+                enriched_positions = attach_defensive_opportunity_shadow(enriched_positions)
+                shadow_rows = enriched_positions[
+                    enriched_positions.get("Defensive opportunity status", pd.Series(dtype=str)).astype(str).str.startswith("SHADOW ONLY")
+                ] if not enriched_positions.empty else pd.DataFrame()
+                st.session_state["defensive_opportunity_meta"] = {
+                    "status": "OK" if not shadow_rows.empty else "NO QUALIFIED ROLE SAMPLE",
+                    "shadow_rows": int(len(shadow_rows)),
+                    "mean_adjustment_pct": round(float(shadow_rows["Defensive opportunity adjustment %"].mean()), 2) if not shadow_rows.empty else 0.0,
+                    "max_abs_adjustment_pct": round(float(shadow_rows["Defensive opportunity adjustment %"].abs().max()), 2) if not shadow_rows.empty else 0.0,
+                    "primary_projection_changed": False,
+                    "as_of_date_exclusive": str(game_date),
+                }
                 st.session_state["projections"] = enriched_positions
                 st.session_state["position_defense_profile"] = position_profile
                 st.session_state["position_defense_meta"] = {
@@ -1238,6 +1262,16 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                 for error in archetype_meta["errors"][:10]:
                     st.warning(str(error))
             st.info("Role są wyznaczane z wcześniejszych meczów. Statystyki defensywne to średnie na zawodnikomecz w dostępnej próbie, bez korekty projekcji.")
+        defensive_opportunity_meta = st.session_state.get("defensive_opportunity_meta", {}) or {}
+        if defensive_opportunity_meta:
+            st.caption(
+                "Defensive Opportunity Engine: " + str(defensive_opportunity_meta.get("status", "NO DATA"))
+                + " · wiersze shadow: " + str(defensive_opportunity_meta.get("shadow_rows", 0))
+                + " · średnia korekta: " + str(defensive_opportunity_meta.get("mean_adjustment_pct", 0.0)) + "%"
+                + " · maks. korekta: " + str(defensive_opportunity_meta.get("max_abs_adjustment_pct", 0.0)) + "%"
+                + " · cutoff: " + str(defensive_opportunity_meta.get("as_of_date_exclusive", "NOT SET"))
+            )
+            st.info("Role-adjusted shadow projection jest równoległą projekcją testową. Nie zmienia głównej projekcji ani shortlisty do czasu walidacji walk-forward.")
         matchup_meta = st.session_state.get("matchup_meta", {}) or {}
         matchup_disabled = matchup_meta.get("status") == "APPLIED"
         if st.button("ANALIZUJ MATCHUPY DEFENSYWNE", use_container_width=True,
