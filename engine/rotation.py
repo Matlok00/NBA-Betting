@@ -5,7 +5,10 @@ rested, suspended, or a coach's DNP. The estimator therefore requires repeated s
 shrinks effects heavily, and caps the total minutes redistributed.
 """
 import math
+from bisect import bisect_left
 import pandas as pd
+
+ROTATION_ENGINE_VERSION = 2
 
 
 def _safe_float(value):
@@ -81,16 +84,34 @@ def build_rotation_history(game_logs, roster, as_of_date=None, min_players_per_g
     window = pd.Timedelta(days=int(active_window_days))
     for team, games in by_team.items():
         team_roster_ids = {pid for t, pid in roster_pairs if t == team}
+        # Index each player's observed game dates once. The previous implementation
+        # rescanned every team game for every player-game row (O(G^2 * P)).
+        # A sorted date index reduces this to O(G * P * log G) without changing
+        # the strict before/after window semantics.
+        appearance_dates = {pid: [] for pid in team_roster_ids}
+        for observed_game in games:
+            for pid in observed_game["appeared_ids"]:
+                if pid in appearance_dates:
+                    appearance_dates[pid].append(observed_game["game_date"])
+        for pid, dates in appearance_dates.items():
+            appearance_dates[pid] = sorted(set(dates))
+
         for game in games:
             nearby_before, nearby_after = {}, {}
             for teammate_id in team_roster_ids:
-                appearances = [g["game_date"] for g in games
-                               if teammate_id in g["appeared_ids"] and g["event_id"] != game["event_id"]]
-                before = [d for d in appearances if pd.Timedelta(0) < game["game_date"] - d <= window]
-                after = [d for d in appearances if pd.Timedelta(0) < d - game["game_date"] <= window]
-                if before and after:
-                    nearby_before[teammate_id] = max(before)
-                    nearby_after[teammate_id] = min(after)
+                dates = appearance_dates.get(teammate_id, [])
+                split = bisect_left(dates, game["game_date"])
+                has_before = (
+                    split > 0
+                    and pd.Timedelta(0) < game["game_date"] - dates[split - 1] <= window
+                )
+                has_after = (
+                    split < len(dates)
+                    and pd.Timedelta(0) < dates[split] - game["game_date"] <= window
+                )
+                if has_before and has_after:
+                    nearby_before[teammate_id] = dates[split - 1]
+                    nearby_after[teammate_id] = dates[split]
             active_ids = set(nearby_before) & set(nearby_after)
             active_ids |= (game["appeared_ids"] & team_roster_ids)
             absent_ids = active_ids - game["appeared_ids"]
