@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 2.8
+# NBA EDGE ENGINE — Build 2.9
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -110,3 +110,10 @@ Build 2.7: projekcje rynku bez sezonowej bazy są jawnie oznaczane jako `RECENT 
 - Each player/market gets a recommendation status. Unlisted injury status, incomplete model context, or OUT teammates whose minutes are not redistributed keep the row at `SHORTLIST ONLY`.
 - `READY FOR BOOKMAKER LINE CHECK` is not a bet recommendation; actual sportsbook line, odds, and independent availability confirmation are still required.
 - UI wording now makes clear that high projections are shortlist candidates, not picks.
+
+
+## Build 2.9 — sample-size aware projections and game-log parsing
+- ESPN game-log minutes support both decimal values and MM:SS strings, preventing valid games from being silently discarded when the provider returns clock-formatted minutes.
+- Projection quality now considers the actual recent-game sample size. Recent-only markets with fewer than five games are marked INSUFFICIENT; season-only markets and small recent samples are separately identified.
+- The number of games behind the recent sample is exposed in each market projection.
+- No sample-size tier is interpreted as a betting probability or a guarantee of accuracy.
