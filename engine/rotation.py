@@ -17,7 +17,7 @@ def _safe_float(value):
 
 
 def build_rotation_history(game_logs, roster, as_of_date=None, min_players_per_game=5,
-                           active_window_days=21):
+                           active_window_days=45):
     """Build team-game rows with reliable active-roster/non-appearance proxies.
 
     A teammate is considered active around a historical game only when they appeared
