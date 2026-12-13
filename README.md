@@ -284,3 +284,13 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - PBP Stats pace + opponent points efficiency can support the PTS matchup factor, but the pace-efficiency summary does not provide opponent rebounds, assists, threes, attempts, steals or blocks. Those markets remain explicitly unadjusted until a compatible opponent-stat feed is available.
 - Diagnostic report now shows the number of projection-market rows with a matchup factor applied, pace data present, and market-specific matchup data missing.
 - This is a reporting/quality-label correction; it does not manufacture missing defensive stats or change projection weights.
+
+
+## Build 3.17 — expanded PBP Stats opponent defence
+- Added a second PBP Stats adapter using the documented `get-totals/nba` endpoint with `Type=Opponent`.
+- Parses provider opponent totals such as points, rebounds, assists, 2P/3P attempts and makes, steals, blocks, turnovers, offensive/defensive rebounds and free throws.
+- Converts season totals to pace-equivalent per-game rates using opponent offensive possessions and the defending team's verified pace. Missing pace, possessions or unknown fields are never replaced with guesses.
+- Derived FGA/FGM and shooting percentages are calculated only from explicit component totals.
+- NBA Stats and ESPN retain precedence; PBP Stats fills missing opponent-market columns only.
+- Diagnostics expose received teams, provider columns, recognised fields, resulting market columns, errors and per-market team coverage.
+- PBP Stats is play-by-play-derived, not independent ground truth. The live schema and market coverage must be confirmed from the next Streamlit diagnostic report. Offline tests validate parser behavior against synthetic payloads, not the live endpoint.
