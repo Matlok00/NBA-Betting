@@ -178,7 +178,10 @@ def attach_position_defense_context(projections, roster, profile):
     use = profile.copy()
     factor_cols = [f"{market} factor" for market in MARKETS]
     keep = ["Opponent", "Position", "Team-games", "Player-games", "Players", "Status"] + factor_cols
-    result = result.merge(use[keep], on=["Opponent", "Position"], how="left",
+    use = use[keep].rename(columns={
+        f"{market} factor": f"Position {market} factor" for market in MARKETS
+    })
+    result = result.merge(use, on=["Opponent", "Position"], how="left",
                           validate="many_to_one")
     result = result.rename(columns={
         "Team-games": "Position defense team-games",
