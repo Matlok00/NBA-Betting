@@ -265,3 +265,58 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
         recommendation_status.append(tier)
     out["Recommendation status"] = recommendation_status
     return out
+
+
+
+def reconcile_injury_sources(espn_injuries, official_injuries):
+    """Combine ESPN and NBA official designations without silently resolving conflicts.
+
+    A status mismatch for the same normalised player/team is marked CONFLICTING and
+    therefore excluded by the existing availability gate. Missing rows in either feed
+    are not interpreted as AVAILABLE.
+    """
+    import pandas as pd
+
+    espn = espn_injuries.copy() if espn_injuries is not None else pd.DataFrame(columns=COLUMNS)
+    official = official_injuries.copy() if official_injuries is not None else pd.DataFrame(columns=COLUMNS)
+    for frame in (espn, official):
+        for column in COLUMNS:
+            if column not in frame.columns:
+                frame[column] = ""
+    def key(row):
+        return (normalize_name(row.get("PLAYER_NAME")),
+                canonical_team_abbr(row.get("TEAM_ABBREVIATION")))
+
+    records = {}
+    for source_frame in (espn, official):
+        for _, series in source_frame.iterrows():
+            row = series.to_dict()
+            k = key(row)
+            if not k[0] or not k[1]:
+                continue
+            if k not in records:
+                records[k] = row
+                continue
+            current = records[k]
+            current_status = str(current.get("STATUS", "UNKNOWN")).upper()
+            new_status = str(row.get("STATUS", "UNKNOWN")).upper()
+            if current_status != new_status:
+                current["STATUS_RAW"] = (
+                    f'ESPN: {current.get("STATUS_RAW", current_status)} | '
+                    f'NBA: {row.get("STATUS_RAW", new_status)}'
+                )
+                current["STATUS"] = "CONFLICTING"
+                current["DETAIL"] = "Sprzeczne statusy ESPN i oficjalnego raportu NBA."
+                current["SOURCE"] = "ESPN + NBA Official Injury Report"
+            else:
+                current["SOURCE"] = "ESPN + NBA Official Injury Report"
+                if not current.get("DETAIL"):
+                    current["DETAIL"] = row.get("DETAIL", "")
+                # Keep the most recent timestamp for audit display.
+                current["FETCHED_AT"] = max(
+                    str(current.get("FETCHED_AT", "")), str(row.get("FETCHED_AT", ""))
+                )
+            if not current.get("PLAYER_ID") and row.get("PLAYER_ID"):
+                current["PLAYER_ID"] = row["PLAYER_ID"]
+            records[k] = current
+    return pd.DataFrame(list(records.values()), columns=COLUMNS)
