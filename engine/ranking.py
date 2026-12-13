@@ -6,7 +6,7 @@ and odds it cannot claim edge or recommend an OVER/UNDER wager.
 import math
 import pandas as pd
 
-RANKING_ENGINE_VERSION = 2
+RANKING_ENGINE_VERSION = 3
 
 BASE_MARKETS = {"PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK"}
 
@@ -108,6 +108,39 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
             reasons.append(f"Team-level matchup factor {matchup:.3f}x")
         else:
             reasons.append("no verified matchup input")
+
+        # Position / archetype profiles are valuable matchup evidence, but remain
+        # descriptive until their incremental value is proven in chronological OOS tests.
+        position_status = str(row.get("Position defense status", "NO DATA"))
+        position_factor = _number(row.get(f"Position {market} factor"))
+        position_games = int(_number(row.get("Position defense team-games"), 0.0) or 0)
+        position_players = int(_number(row.get("Position defense players"), 0.0) or 0)
+        position_valid = position_status == "SUFFICIENT SLATE SAMPLE" and position_factor is not None
+        archetype_status = str(row.get("Archetype defense status", "NO DATA"))
+        archetype_factor = _number(row.get(f"Archetype {market} factor"))
+        archetype_games = int(_number(row.get("Archetype defense team-games"), 0.0) or 0)
+        archetype_players = int(_number(row.get("Archetype defense players"), 0.0) or 0)
+        archetype_valid = archetype_status == "SUFFICIENT SLATE SAMPLE" and archetype_factor is not None
+        recent_archetype_status = str(row.get("Recent archetype defense status", "NO DATA"))
+        recent_archetype_factor = _number(row.get(f"Recent Archetype {market} factor"))
+        recent_archetype_games = int(_number(row.get("Recent archetype defense games"), 0.0) or 0)
+        recent_archetype_players = int(_number(row.get("Recent archetype defense players"), 0.0) or 0)
+        recent_archetype_valid = recent_archetype_status == "SUFFICIENT SAMPLE" and recent_archetype_factor is not None
+        if position_valid:
+            reasons.append(
+                f"position defense {position_factor:.3f}x vs league "
+                f"({position_games} team-games, {position_players} players; SUPPORTING ONLY, NOT SCORED)"
+            )
+        if archetype_valid:
+            reasons.append(
+                f"archetype defense {archetype_factor:.3f}x vs league "
+                f"({archetype_games} team-games, {archetype_players} players; SUPPORTING ONLY, NOT SCORED)"
+            )
+        if recent_archetype_valid:
+            reasons.append(
+                f"recent archetype defense {recent_archetype_factor:.3f}x vs league "
+                f"({recent_archetype_games} games, {recent_archetype_players} players; SUPPORTING ONLY, NOT SCORED)"
+            )
         if pace_applied and pace is not None:
             reasons.append(f"pace factor {pace:.3f}x")
         else:
@@ -161,6 +194,20 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
             "Projection quality": quality_text or "NO DATA",
             "Matchup factor": matchup,
             "Pace factor": pace,
+            "Position": str(row.get("Position", "NO DATA")),
+            "Position defense status": position_status,
+            "Position defense factor": position_factor,
+            "Position defense team-games": position_games,
+            "Position defense players": position_players,
+            "Archetype": str(row.get("Archetype", "NO DATA")),
+            "Archetype defense status": archetype_status,
+            "Archetype defense factor": archetype_factor,
+            "Archetype defense team-games": archetype_games,
+            "Archetype defense players": archetype_players,
+            "Recent archetype defense status": recent_archetype_status,
+            "Recent archetype defense factor": recent_archetype_factor,
+            "Recent archetype defense games": recent_archetype_games,
+            "Recent archetype defense players": recent_archetype_players,
             "Tracking status": tracking_status,
             "Tracking sample games": tracking_games,
             "Tracking blend weight %": tracking_weight,
