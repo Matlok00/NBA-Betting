@@ -20,7 +20,7 @@ import engine.injuries as injury_module
 import engine.official_injuries as official_injury_module
 import engine.team_context as team_context_module
 import engine.pbpstats_context as pbpstats_context_module
-if (getattr(pbpstats_context_module, "PBPSTATS_CONTEXT_VERSION", 0) < 4
+if (getattr(pbpstats_context_module, "PBPSTATS_CONTEXT_VERSION", 0) < 5
         or not hasattr(pbpstats_context_module, "fetch_pbpstats_opponent_totals")):
     importlib.reload(pbpstats_context_module)
 if getattr(injury_module, "INJURY_RECONCILIATION_VERSION", 0) < 2:
@@ -807,6 +807,7 @@ _diag_lines = [
         + " | denominator: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("normalization_by_team", {}))
         + " | pola rozpoznane: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("recognized_provider_fields", []))
         + " | metryki: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("output_metrics", []))
+        + " | retryable: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("retryable", False))
         + " | błędy: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("errors", [])),
     "Pokrycie defensywy rynkowej PBP: " + str((st.session_state.get("team_context_meta", {}) or {}).get("market_defense_coverage", {})),
     "PBP Stats Team Context: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats", {}).get("status", "NOT RUN"))
