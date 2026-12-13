@@ -51,7 +51,7 @@ from engine.defensive_profiles import (
     attach_archetype_defense_context
 )
 import engine.team_defense_profiles as team_defense_profiles_module
-if getattr(team_defense_profiles_module, "TEAM_DEFENSE_PROFILE_VERSION", 0) < 1:
+if getattr(team_defense_profiles_module, "TEAM_DEFENSE_PROFILE_VERSION", 0) < 2:
     importlib.reload(team_defense_profiles_module)
 build_team_defense_profile = team_defense_profiles_module.build_team_defense_profile
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
@@ -309,7 +309,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.23 • Team Defensive Profile • Defensive Opportunity Shadow")
+st.caption("Build 3.24 • Defensive Weakness Ranking • Team Defensive Profile")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -779,7 +779,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.23",
+    "Build: 3.24",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -1297,7 +1297,8 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                         selected_profile[[
                             "Opponent", "Allowed per game", "Pace-normalized allowed",
                             "League pace-normalized average", "Odchylenie od ligi %",
-                            "Shrunk defense factor", "Games played", "Sample reliability", "Status"
+                            "Shrunk defense factor", "Defense rank", "League percentile",
+                            "Defense label", "Games played", "Sample reliability", "Status"
                         ]].round(3).sort_values("Raw defense factor", ascending=False),
                         use_container_width=True, hide_index=True
                     )
