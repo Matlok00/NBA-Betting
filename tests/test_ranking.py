@@ -50,3 +50,19 @@ def test_shortlist_returns_empty_without_confirmed_availability():
     frame = sample()
     frame["Eligible"] = False
     assert build_candidate_shortlist(frame).empty
+
+
+
+def test_tracking_evidence_is_visible_and_contributes_to_shortlist_score():
+    frame = sample().iloc[[0]].copy()
+    frame["Tracking status"] = "APPLIED — POTENTIAL ASSISTS"
+    frame["Tracking sample games"] = 24
+    frame["Tracking blend weight %"] = 50.0
+    result = build_candidate_shortlist(frame)
+    row = result.iloc[0]
+    assert row["Tracking status"] == "APPLIED — POTENTIAL ASSISTS"
+    assert row["Tracking sample games"] == 24
+    assert row["Tracking blend weight %"] == 50.0
+    assert "tracking sample 24 GP" in row["Why selected"]
+    baseline = build_candidate_shortlist(sample().iloc[[0]])
+    assert row["Context score"] > baseline.iloc[0]["Context score"]
