@@ -358,3 +358,34 @@ def test_tracking_opportunity_exposes_context_adjusted_chance_volume():
     assert rows["REB"]["Projected rebound chances"] > 0
     assert rows["REB"]["Opportunity-based projection"] > 0
     assert rows["AST"]["Opportunity conversion source"] == "NBA TRACKING AST"
+
+
+def test_tracking_opportunity_rejects_mismatched_tracking_and_espn_samples():
+    players = espn_players().copy()
+    players["GP"] = 20
+    tracking = pd.DataFrame([{
+        "PLAYER_ID": "1966", "TRACKING_GP_PASSING": 40, "TRACKING_MIN_PASSING": 34.0,
+        "POTENTIAL_AST": 15.0, "TRACKING_GP_REBOUNDING": 40,
+        "TRACKING_MIN_REBOUNDING": 33.5, "REB_CHANCES": 14.0,
+    }])
+    result = build_player_projections(players, tracking_stats=tracking,
+                                      opponent_by_team={"LAL": "DEN"})
+    rows = {r["Market"]: r for _, r in result.iterrows()}
+    assert "SAMPLE MISMATCH" in rows["AST"]["Tracking status"]
+    assert "SAMPLE MISMATCH" in rows["REB"]["Tracking status"]
+    assert pd.isna(rows["AST"]["Opportunity shadow projection"])
+    assert pd.isna(rows["REB"]["Opportunity shadow projection"])
+
+
+def test_tracking_opportunity_rejects_implausible_minutes_and_rates():
+    players = espn_players()
+    tracking = pd.DataFrame([{
+        "PLAYER_ID": "1966", "TRACKING_GP_PASSING": 20, "TRACKING_MIN_PASSING": 60.0,
+        "POTENTIAL_AST": 15.0, "TRACKING_GP_REBOUNDING": 20,
+        "TRACKING_MIN_REBOUNDING": 33.5, "REB_CHANCES": 80.0,
+    }])
+    result = build_player_projections(players, tracking_stats=tracking,
+                                      opponent_by_team={"LAL": "DEN"})
+    rows = {r["Market"]: r for _, r in result.iterrows()}
+    assert "INVALID" in rows["AST"]["Tracking status"]
+    assert "IMPLAUSIBLE RATE" in rows["REB"]["Tracking status"]
