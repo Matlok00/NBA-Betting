@@ -46,7 +46,7 @@ evaluate_historical_line_reliability = market_history_module.evaluate_historical
 from engine.line_state import line_input_signature
 from engine.ranking import build_candidate_shortlist
 import engine.pick_engine as pick_engine_module
-if getattr(pick_engine_module, "PICK_ENGINE_VERSION", 0) < 1:
+if getattr(pick_engine_module, "PICK_ENGINE_VERSION", 0) < 2:
     importlib.reload(pick_engine_module)
 classify_pick_candidates = pick_engine_module.classify_pick_candidates
 from engine.matchups import (
@@ -330,7 +330,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.41 • Row-Level Line Validation")
+st.caption("Build 3.42 • Independent Pick Safety Gate")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
