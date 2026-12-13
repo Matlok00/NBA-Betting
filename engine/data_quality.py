@@ -7,7 +7,7 @@ import pandas as pd
 
 from .teams import canonical_team_abbr
 
-ROSTER_VALIDATION_VERSION = 2
+ROSTER_VALIDATION_VERSION = 3
 
 
 def validate_player_roster(players, expected_teams):
