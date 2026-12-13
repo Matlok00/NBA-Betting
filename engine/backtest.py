@@ -148,9 +148,11 @@ def walk_forward_backtest(game_logs, min_history=5, window=10,
     logs = logs.dropna(subset=["PLAYER_ID", "GAME_DATE", "MIN"])
     logs = logs[logs["MIN"] > 0].copy()
     logs = logs.sort_values(["GAME_DATE", "PLAYER_ID", "EVENT_ID"])
-    duplicate_mask = logs.duplicated(["PLAYER_ID", "EVENT_ID"], keep=False)
+    duplicate_mask = logs.duplicated(["PLAYER_ID", "EVENT_ID"], keep="last")
     duplicate_rows_removed = int(duplicate_mask.sum())
     if duplicate_rows_removed:
+        # Keep one canonical observation per player/game. Removing every member
+        # of a duplicate group would silently erase valid games from the backtest.
         logs = logs.loc[~duplicate_mask].copy()
     if logs.empty:
         return pd.DataFrame(), pd.DataFrame()
