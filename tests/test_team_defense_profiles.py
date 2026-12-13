@@ -1,0 +1,82 @@
+import pandas as pd
+import pytest
+
+from engine.team_defense_profiles import build_team_defense_profile
+
+
+def sample_totals():
+    rows = []
+    for i, team in enumerate(["BOS", "LAL", "DEN", "NYK", "MIA", "ATL"]):
+        rows.append({
+            "TEAM_ABBREVIATION": team,
+            "OPPONENT_STATS_GAMES_PLAYED": 20 + i,
+            "OPPONENT_STATS_DENOMINATOR": "GamesPlayed",
+            "OPP_PACE": 100.0,
+            "OPP_PTS": 110.0 + (10 if team == "ATL" else 0),
+            "OPP_REB": 44.0 + (8 if team == "ATL" else 0),
+            "OPP_AST": 25.0,
+            "OPP_FG3M": 13.0,
+            "OPP_FG3A": 36.0,
+            "OPP_FGA": 88.0,
+            "OPP_STL": 7.0,
+            "OPP_BLK": 5.0,
+            "OPP_TOV": 14.0,
+        })
+    return pd.DataFrame(rows)
+
+
+def sample_team_stats():
+    return pd.DataFrame([
+        {"TEAM_ABBREVIATION": team, "PACE": 100.0}
+        for team in ["BOS", "LAL", "DEN", "NYK", "MIA", "ATL"]
+    ])
+
+
+def test_build_team_defense_profile_detects_market_specific_weakness():
+    profile, meta = build_team_defense_profile(sample_totals(), sample_team_stats())
+    atl_reb = profile[(profile["Opponent"] == "ATL") & (profile["Market"] == "REB")].iloc[0]
+    atl_pts = profile[(profile["Opponent"] == "ATL") & (profile["Market"] == "PTS")].iloc[0]
+    assert atl_reb["Raw defense factor"] > 1.0
+    assert atl_pts["Raw defense factor"] > 1.0
+    assert atl_reb["Shrunk defense factor"] > 1.0
+    assert meta["projection_adjustment"] is False
+    assert meta["backtest_eligible"] is False
+
+
+def test_team_defense_profile_is_pace_normalized():
+    totals = sample_totals()
+    totals.loc[totals["TEAM_ABBREVIATION"] == "ATL", "OPP_PACE"] = 110.0
+    totals.loc[totals["TEAM_ABBREVIATION"] == "ATL", "OPP_PTS"] = 121.0
+    profile, _ = build_team_defense_profile(totals, sample_team_stats())
+    atl = profile[(profile["Opponent"] == "ATL") & (profile["Market"] == "PTS")].iloc[0]
+    assert atl["Pace-normalized allowed"] == pytest.approx(110.0)
+
+
+def test_team_defense_profile_rejects_missing_provider_games_played():
+    totals = sample_totals().drop(columns=["OPPONENT_STATS_GAMES_PLAYED"])
+    profile, meta = build_team_defense_profile(totals, sample_team_stats())
+    assert profile.empty
+    assert meta["status"] == "SCHEMA MISMATCH"
+
+
+def test_team_defense_profile_rejects_small_samples():
+    totals = sample_totals()
+    totals["OPPONENT_STATS_GAMES_PLAYED"] = 4
+    profile, meta = build_team_defense_profile(totals, sample_team_stats())
+    assert profile.empty
+    assert meta["status"] == "NO QUALIFIED SAMPLE"
+
+
+def test_team_defense_profile_marks_snapshot_not_historical():
+    profile, meta = build_team_defense_profile(sample_totals(), sample_team_stats())
+    assert profile["Status"].str.contains("SNAPSHOT").all()
+    assert "NOT HISTORICAL AS-OF" in meta["time_scope"]
+
+
+def test_team_defense_profile_caps_and_shrinks_extreme_factor():
+    totals = sample_totals()
+    totals.loc[totals["TEAM_ABBREVIATION"] == "ATL", "OPP_REB"] = 100.0
+    profile, _ = build_team_defense_profile(totals, sample_team_stats())
+    atl = profile[(profile["Opponent"] == "ATL") & (profile["Market"] == "REB")].iloc[0]
+    assert atl["Raw defense factor"] <= 1.25
+    assert atl["Shrunk defense factor"] <= 1.05
