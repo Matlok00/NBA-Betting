@@ -108,7 +108,9 @@ def test_full_flow_excludes_injured_player_and_applies_form_and_matchup(patched)
     assert "RECENT FORM BLENDED" in row["Data status"]          # ESPN<->NBA ids were reconciled
     assert row["Matchup status"] == "APPLIED" and row["Pace factor"] != 1.0
     assert "LeBron James" in row["Absent teammates"]
-    assert row["Recommendation status"] == "SHORTLIST ONLY — ROTATION IMPACT NOT MODELED"
+    assert "SHORTLIST ONLY" in row["Recommendation status"]
+    assert "AVAILABILITY NOT CONFIRMED" in row["Recommendation status"]
+    assert "ROTATION IMPACT NOT MODELED" in row["Recommendation status"]
 
 
 def test_stale_projection_module_in_memory_is_reloaded(patched):
