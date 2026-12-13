@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.0
+# NBA EDGE ENGINE — Build 3.1
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -132,3 +132,14 @@ GitHub Actions runs the offline pytest suite on pushes and pull requests (`.gith
 - UI shows minute confidence and rotation opportunity status; detailed model fields are available in the expanded card.
 - `READY FOR BOOKMAKER LINE CHECK` now also requires high-confidence season + L10 minutes and a confirmed AVAILABLE/PROBABLE injury-feed status. Medium/low minute confidence stays SHORTLIST ONLY.
 - Automated tests cover sample-aware blending, low-sample shrinkage, recent-only fallback, missing baselines and the no-fabricated-injury-adjustment rule.
+
+
+## Build 3.1 — Injury Redistribution Engine (historical signals)
+- Adds cached ESPN current-season player game-log collection with per-game event ID, date, opponent and minutes. Partial fetch coverage and timeouts are exposed in diagnostics.
+- Adds `engine/rotation.py`: constructs team-game appearance history from current roster players. It only treats a teammate as active around a historical game when they appeared for the same team within the configured window before and after that game; team games with fewer than five observed player appearances are discarded.
+- For a currently confirmed OUT teammate, compares each other player's minutes in historical team games where that teammate was active but did not appear versus games where both appeared.
+- Requires at least 2 non-appearance samples and 5 presence samples. Historical effects are shrunk by sample size, capped at 6 minutes per player, and the total team uplift is capped at 75% of absent players' season minutes (maximum 20 minutes).
+- Applies supported minute uplifts before calculating PTS/REB/AST/3PM projections, so all rate-based market projections respond to the updated minutes.
+- Critical limitation: historical non-appearance does not reveal whether the player was injured, rested, suspended, or a DNP. The output is therefore PARTIALLY VERIFIED and is not a trained ML model. No uplift is applied when history is insufficient or the injury feed is unavailable.
+- The model currently uses the current-season logs of the players on the current ESPN rosters. It does not yet include historical roster transactions, official archived injury reports, lineup/on-off splits, or multi-season training data.
+- Added offline tests for ESPN gamelog parsing, historical absence/presence comparison, minimum sample thresholds, feed-unavailable safety and downstream projection recalculation.
