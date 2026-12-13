@@ -37,6 +37,7 @@ from engine.rotation import estimate_rotation_adjustments
 from engine.model import calculate_edges
 from engine.backtest import walk_forward_backtest, apply_empirical_volatility
 from engine.probability_validation import evaluate_probability_reliability
+from engine.line_state import line_input_signature
 from engine.ranking import build_candidate_shortlist
 import engine.pick_engine as pick_engine_module
 if getattr(pick_engine_module, "PICK_ENGINE_VERSION", 0) < 1:
@@ -323,7 +324,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.35 • Opportunity Integrity & Diagnostics")
+st.caption("Build 3.36 • Opportunity Integrity & Diagnostics")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -1569,9 +1570,13 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
             bulk_editor["Side"] = "WYBIERZ"
             bulk_editor["Bookmaker line"] = None
             bulk_editor["Odds"] = None
+            candidate_editor_key = (
+                f"bulk_candidate_lines_{game_date.isoformat()}_"
+                f"{hash(tuple(tuple(str(value) for value in row) for row in bulk_editor.itertuples(index=False, name=None)))}"
+            )
             edited_candidates = st.data_editor(
                 bulk_editor,
-                key="bulk_candidate_lines",
+                key=candidate_editor_key,
                 use_container_width=True,
                 hide_index=True,
                 num_rows="fixed",
@@ -1589,9 +1594,23 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                 "Potwierdzam, że wpisane linie i kursy są aktualne i przepisane z wybranego bukmachera.",
                 key="confirm_bulk_bookmaker_lines"
             )
+            current_line_signature = line_input_signature(
+                edited_candidates, game_date.isoformat(),
+                inj_meta.get("status", "NO DATA"), line_confirmation
+            )
+            stored_line_signature = st.session_state.get("bulk_edge_signature")
+            if ("bulk_edge_results" in st.session_state
+                    and stored_line_signature != current_line_signature):
+                st.session_state.pop("bulk_edge_results", None)
+                st.session_state.pop("bulk_pick_results", None)
+                st.session_state.pop("bulk_edge_signature", None)
+                st.info("Wykryto zmianę linii, kursu, strony, kolejki lub potwierdzenia. Poprzednie porównanie zostało unieważnione — uruchom je ponownie.")
             if st.button("PORÓWNAJ WSZYSTKIE WPROWADZONE LINIE", use_container_width=True):
                 valid_rows = edited_candidates[edited_candidates["Side"].isin(["OVER", "UNDER"])].dropna(subset=["Bookmaker line", "Odds", "Estimated SD"])
                 if valid_rows.empty:
+                    st.session_state.pop("bulk_edge_results", None)
+                    st.session_state.pop("bulk_pick_results", None)
+                    st.session_state.pop("bulk_edge_signature", None)
                     st.warning("Wybierz OVER/UNDER oraz wprowadź rzeczywistą linię i kurs dla co najmniej jednego kandydata.")
                 else:
                     bulk_input = pd.DataFrame([{
@@ -1611,7 +1630,11 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                     try:
                         bulk_results = calculate_edges(bulk_input)
                         st.session_state["bulk_edge_results"] = bulk_results
+                        st.session_state["bulk_edge_signature"] = current_line_signature
                     except Exception as exc:
+                        st.session_state.pop("bulk_edge_results", None)
+                        st.session_state.pop("bulk_pick_results", None)
+                        st.session_state.pop("bulk_edge_signature", None)
                         st.error("Błąd porównania linii: " + str(exc))
             bulk_results = st.session_state.get("bulk_edge_results", pd.DataFrame())
             if not bulk_results.empty:
