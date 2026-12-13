@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.6
+# NBA EDGE ENGINE — Build 3.11
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -30,7 +30,7 @@ This is a functional project foundation, not a fully validated betting model. It
 - The NBA scoreboard live endpoint is current-date oriented. For a different date, the second schedule source is reported unavailable rather than compared incorrectly.
 - Official injury-report parsing is conservative: only structured rows with recognised team/player/status are accepted. If PDF parsing or discovery fails, that source is UNAVAILABLE; ESPN remains separately visible. A player missing from a report is never assumed AVAILABLE.
 - NBA Stats player/team tables currently have one provider; they are not falsely labelled cross-verified.
-- Tracking endpoints (potential assists, rebound chances, matchup tracking) are not yet fully integrated as live provider adapters.
+- Player passing/rebounding tracking (potential assists, rebound chances) is integrated through NBA Stats when available. Player-vs-defender assignments, PnR coverage, switch/drop data, historical lineup/on-off and game-level tracking backtests remain unavailable.
 - Betclic/Superbet odds are not automatically retrieved. Use CSV import. Do not scrape accounts or bypass access controls.
 - The normal-distribution probability calculation is an initial approximation, not calibrated per market.
 
