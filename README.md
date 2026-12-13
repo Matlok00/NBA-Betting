@@ -550,3 +550,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Invalid source windows are ignored rather than blended into a plausible-looking minutes estimate; valid remaining windows can still produce an explicitly limited estimate.
 - Added a per-player `Minutes input quality` diagnostic and regression tests for negative, zero, and over-48-minute inputs.
 - Added a module-version reload guard and bumped the projection API version so Streamlit cannot keep stale minutes logic in memory.
+
+
+## Build 3.51 — Duplicate team-stat column recovery
+- Root cause of the live projection failure was isolated at the team-context coverage check: pandas received a two-dimensional boolean mask where a one-dimensional mask was expected. This happens when a merged provider frame contains duplicate column labels such as `PACE`.
+- `canonicalize_team_column` now coalesces duplicate column labels row-by-row, preserving the first non-null value and filling its gaps from later duplicates, before normalizing team abbreviations.
+- Added a module-version reload guard and a regression test with duplicate `PACE` and `TEAM_ABBREVIATION` labels.
+- Optional context sources returning no data should now leave empty coverage sets rather than abort the player projection pipeline.
