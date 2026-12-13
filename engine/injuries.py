@@ -40,7 +40,7 @@ STATUS_MAP = {
 }
 
 # Statuses that remove a player from recommendations until availability is confirmed.
-EXCLUDED_STATUSES = {"OUT", "DOUBTFUL", "QUESTIONABLE", "DAY-TO-DAY", "UNKNOWN"}
+EXCLUDED_STATUSES = {"OUT", "DOUBTFUL", "QUESTIONABLE", "DAY-TO-DAY", "UNKNOWN", "NO DATA"}
 
 # When one player appears more than once, the most restrictive status wins.
 SEVERITY = {"OUT": 5, "DOUBTFUL": 4, "QUESTIONABLE": 3, "DAY-TO-DAY": 3,
@@ -182,4 +182,23 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
     out["Eligible"] = pd.Series(eligible, index=out.index, dtype=bool)
     out["Absent teammates"] = absent_text
     out["Absent teammate MPG"] = absent_mpg
+
+    # Health eligibility is not the same as recommendation readiness.
+    # A missing injury feed blocks the health gate; an unlisted player is not
+    # treated as confirmed healthy. Partial projections remain visible as shortlist.
+    recommendation_status = []
+    for _, row in out.iterrows():
+        status = str(row.get("Availability", "NO DATA"))
+        if status in EXCLUDED_STATUSES:
+            tier = "EXCLUDED — AVAILABILITY"
+        elif status == "NOT LISTED":
+            tier = "SHORTLIST ONLY — AVAILABILITY NOT CONFIRMED"
+        elif row.get("Projection quality") != "CONTEXTUAL — TRACKING NOT AVAILABLE":
+            tier = "SHORTLIST ONLY — PROJECTION DATA INCOMPLETE"
+        elif str(row.get("Absent teammates", "")).strip():
+            tier = "SHORTLIST ONLY — ROTATION IMPACT NOT MODELED"
+        else:
+            tier = "READY FOR BOOKMAKER LINE CHECK — PARTIALLY VERIFIED"
+        recommendation_status.append(tier)
+    out["Recommendation status"] = recommendation_status
     return out
