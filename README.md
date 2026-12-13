@@ -189,3 +189,14 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - NBA Stats values take precedence; ESPN fills only missing cells. The diagnostic report shows ESPN team-context coverage and exactly which metric names were recognised.
 - Added offline parser tests for valid per-game values, rejection of season totals and missing-metric handling.
 - Important: ESPN's team-statistics response schema can vary. This fallback must be confirmed against a live Streamlit run; passing offline tests proves parser behavior, not that ESPN currently supplies pace or opponent metrics.
+
+
+## Prop probability and value calculator — first implementation
+- Replaced the previous Gaussian-only probability calculation for every player-prop market with count distributions for individual count markets. A Poisson distribution is used when variance does not exceed the mean; an overdispersed negative-binomial distribution is used when variance is larger.
+- Whole-number lines explicitly calculate push probability. Half-point lines have no push. Expected value accounts for push outcomes rather than treating every bet as win/loss.
+- The calculator returns model win probability, conditional probability excluding pushes, fair odds, raw implied probability, edge in percentage points, expected value per unit and the distribution family.
+- PRA / PR / PA remain a clearly labelled normal approximation because their components are correlated. They are not assigned an independent distribution by pretending PTS, REB and AST are independent.
+- Added an in-app line/odds calculator. It uses the current player projection and requires the user to enter the actual bookmaker line and decimal odds; no bookmaker line or price is fabricated.
+- The calculator refuses markets with no usable SD and labels all unvalidated volatility inputs as NOT CALIBRATED. The displayed EV and edge are exploratory, not a betting recommendation. Edge is measured against raw implied probability and does not remove bookmaker margin.
+- Offline unit tests cover Poisson and negative-binomial selection, integer-line pushes, half-point lines, composite approximation labels, invalid inputs, expected-value accounting and sorting.
+- This is a probability-calculation layer, not a proof of predictive edge. The current projection SD values are still proxies until a chronological out-of-sample calibration is completed on real historical game logs.
