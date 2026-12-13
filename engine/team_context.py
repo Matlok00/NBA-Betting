@@ -13,10 +13,10 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.6)"}
 
 # Keys are deliberately conservative: only labels with an unambiguous meaning map.
 _TEAM_ALIASES = {
-    "pace": "PACE", "pacefactor": "PACE", "paceper48": "PACE",
+    "pace": "PACE", "pacefactor": "PACE", "paceper48": "PACE", "pacefactor": "PACE", "paceper48": "PACE",
     "offrating": "OFF_RATING",
     "offensiverating": "OFF_RATING",
-    "defrating": "DEF_RATING", "defensiveefficiency": "DEF_RATING", "defensiverating": "DEF_RATING",
+    "defrating": "DEF_RATING", "defensiveefficiency": "DEF_RATING", "defensiveefficiency": "DEF_RATING", "defensiverating": "DEF_RATING",
     "defensiverating": "DEF_RATING",
     "netrating": "NET_RATING",
 }
@@ -38,7 +38,7 @@ def _key(value):
 
 def _walk_stats(node):
     if isinstance(node, dict):
-        if any(k in node for k in ("name", "abbreviation", "displayName")):
+        if any(k in node for k in ("name", "abbreviation", "displayName", "display_name", "shortDisplayName", "short_display_name")):
             yield node
         for value in node.values():
             yield from _walk_stats(value)
