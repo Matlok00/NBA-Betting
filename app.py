@@ -19,6 +19,7 @@ from engine.data_quality import validate_player_roster
 import engine.injuries as injury_module
 import engine.official_injuries as official_injury_module
 import engine.team_context as team_context_module
+import engine.pbpstats_context as pbpstats_context_module
 if getattr(injury_module, "INJURY_RECONCILIATION_VERSION", 0) < 2:
     importlib.reload(injury_module)
 if getattr(official_injury_module, "OFFICIAL_INJURY_ADAPTER_VERSION", 0) < 1:
@@ -278,7 +279,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.14 • ESPN Team Context Parser • Direct Defender Matchups • Synergy Play Types • Tracking Engine")
+st.caption("Build 3.15 • Multi-Source Team Context • PBP Stats Backup • Direct Defender Matchups • Tracking Engine")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -497,7 +498,8 @@ if games:
                         # per-game fields are accepted; missing pace/defence stays missing.
                         team_context_meta = {"status": "NOT NEEDED", "requested": 0,
                                              "received": 0, "timed_out": 0,
-                                             "team_metrics": [], "opponent_metrics": [], "errors": []}
+                                             "team_metrics": [], "opponent_metrics": [], "errors": [],
+                                             "pbpstats": {"status": "NOT NEEDED", "errors": []}}
                         team_context_incomplete = (
                             len(team_stats) < len(expected_teams)
                             or len(opponent_stats) < len(expected_teams)
@@ -531,8 +533,57 @@ if games:
                                 team_context_meta = {"status": "ERROR", "requested": len(team_records),
                                                      "received": 0, "timed_out": 0, "errors": [str(exc)]}
 
+                        # PBP Stats is the next independent retrieval path when NBA Stats + ESPN
+                        # still lack pace or opponent scoring efficiency. It uses PPP/SPP fields,
+                        # not guessed team averages, and fills only cells missing upstream.
                         team_stats = canonicalize_team_column(team_stats)
                         opponent_stats = canonicalize_team_column(opponent_stats)
+                        pace_covered = set(
+                            team_stats.loc[pd.to_numeric(team_stats.get("PACE", pd.Series(dtype=float)), errors="coerce").notna(),
+                                           "TEAM_ABBREVIATION"].astype(str)
+                        ) if not team_stats.empty and "TEAM_ABBREVIATION" in team_stats.columns else set()
+                        defense_covered = set(
+                            opponent_stats.loc[pd.to_numeric(opponent_stats.get("OPP_PTS", pd.Series(dtype=float)), errors="coerce").notna(),
+                                               "TEAM_ABBREVIATION"].astype(str)
+                        ) if not opponent_stats.empty and "TEAM_ABBREVIATION" in opponent_stats.columns else set()
+                        missing_context_teams = set(expected_teams) - (pace_covered & defense_covered)
+                        pbp_meta = {"status": "NOT NEEDED", "requested": len(expected_teams),
+                                    "received": 0, "team_pace_received": 0,
+                                    "opponent_defense_received": 0, "errors": []}
+                        if missing_context_teams:
+                            try:
+                                with st.spinner("Uzupełniam brakujące tempo i defensywę z PBP Stats..."):
+                                    pbp_team, pbp_opp, pbp_meta = (
+                                        pbpstats_context_module.fetch_pbpstats_team_context(
+                                            season_year, tuple(sorted(expected_teams)),
+                                            timeout_seconds=8
+                                        )
+                                    )
+                                if not pbp_team.empty:
+                                    primary = team_stats.set_index("TEAM_ABBREVIATION") if not team_stats.empty else pd.DataFrame()
+                                    fallback = pbp_team.set_index("TEAM_ABBREVIATION")
+                                    team_stats = primary.combine_first(fallback).reset_index() if not primary.empty else pbp_team
+                                if not pbp_opp.empty:
+                                    primary = opponent_stats.set_index("TEAM_ABBREVIATION") if not opponent_stats.empty else pd.DataFrame()
+                                    fallback = pbp_opp.set_index("TEAM_ABBREVIATION")
+                                    opponent_stats = primary.combine_first(fallback).reset_index() if not primary.empty else pbp_opp
+                            except Exception as exc:
+                                pbp_meta = {"status": "ERROR", "requested": len(expected_teams),
+                                            "received": 0, "errors": [f"{type(exc).__name__}: {exc}"]}
+                        team_context_meta["pbpstats"] = pbp_meta
+                        final_pace_covered = set(
+                            team_stats.loc[pd.to_numeric(team_stats.get("PACE", pd.Series(dtype=float)), errors="coerce").notna(),
+                                           "TEAM_ABBREVIATION"].astype(str)
+                        ) if not team_stats.empty and "TEAM_ABBREVIATION" in team_stats.columns else set()
+                        final_defense_covered = set(
+                            opponent_stats.loc[pd.to_numeric(opponent_stats.get("OPP_PTS", pd.Series(dtype=float)), errors="coerce").notna(),
+                                               "TEAM_ABBREVIATION"].astype(str)
+                        ) if not opponent_stats.empty and "TEAM_ABBREVIATION" in opponent_stats.columns else set()
+                        team_context_meta["final_pace_coverage"] = len(final_pace_covered)
+                        team_context_meta["final_defense_coverage"] = len(final_defense_covered)
+                        team_context_meta["final_missing_pace"] = sorted(set(expected_teams) - final_pace_covered)
+                        team_context_meta["final_missing_defense"] = sorted(set(expected_teams) - final_defense_covered)
+                        team_context_meta["source_order"] = "NBA Stats → ESPN Team Stats → PBP Stats (missing cells only)"
                         st.session_state.team_context_meta = team_context_meta
                         st.session_state.team_data_errors = team_errors
                         st.session_state.team_stats_count = (
@@ -657,7 +708,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.13",
+    "Build: 3.15",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -673,6 +724,14 @@ _diag_lines = [
     "Drużyny z danymi obrony: " + str(st.session_state.get("opponent_stats_count", 0)),
     "ESPN Team Context: " + str((st.session_state.get("team_context_meta", {}) or {}).get("status", "NO DATA")) + " | pobrano: " + str((st.session_state.get("team_context_meta", {}) or {}).get("received", 0)) + "/" + str((st.session_state.get("team_context_meta", {}) or {}).get("requested", 0)) + " | timeout: " + str((st.session_state.get("team_context_meta", {}) or {}).get("timed_out", 0)),
     "ESPN Team Context błędy/schema: " + str((st.session_state.get("team_context_meta", {}) or {}).get("errors", [])),
+    "PBP Stats Team Context: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats", {}).get("status", "NOT RUN"))
+        + " | pace: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats", {}).get("team_pace_received", 0))
+        + " | defense: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats", {}).get("opponent_defense_received", 0))
+        + " | błędy: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats", {}).get("errors", [])),
+    "Końcowe pokrycie tempa / obrony: " + str((st.session_state.get("team_context_meta", {}) or {}).get("final_pace_coverage", 0))
+        + " / " + str((st.session_state.get("team_context_meta", {}) or {}).get("final_defense_coverage", 0))
+        + " drużyn | brak tempa: " + str((st.session_state.get("team_context_meta", {}) or {}).get("final_missing_pace", []))
+        + " | brak obrony: " + str((st.session_state.get("team_context_meta", {}) or {}).get("final_missing_defense", [])),
     "Metryki ESPN team: pace/defense = " + str((st.session_state.get("team_context_meta", {}) or {}).get("team_metrics", [])) + " / " + str((st.session_state.get("team_context_meta", {}) or {}).get("opponent_metrics", [])),
     "NBA Tracking: " + str((st.session_state.get("tracking_meta", {}) or {}).get("status", "NO DATA"))
         + " | dopasowani: " + str((st.session_state.get("tracking_meta", {}) or {}).get("matched_players", 0))
