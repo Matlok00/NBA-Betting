@@ -123,7 +123,7 @@ def test_chronological_calibration_fits_early_dates_and_scores_later_holdout_onl
                          "Predicted OVER probability": probability,
                          "Observed OVER": observed})
     frame = pd.DataFrame(rows)
-    result = _chronological_calibration_holdout(frame, min_train=20, min_test=10)
+    result = _chronological_calibration_holdout(frame, min_train=20, min_test=10, min_train_dates=10, min_test_dates=5)
     assert result["Calibration train N"] == 36
     assert result["Calibration holdout N"] == 24
     assert result["Calibration train last date"] < result["Calibration holdout first date"]
@@ -131,7 +131,7 @@ def test_chronological_calibration_fits_early_dates_and_scores_later_holdout_onl
     altered = frame.copy()
     holdout_start = result["Calibration holdout first date"]
     altered.loc[altered["GAME_DATE"] >= holdout_start, "Observed OVER"] = 1.0 - altered.loc[altered["GAME_DATE"] >= holdout_start, "Observed OVER"]
-    changed = _chronological_calibration_holdout(altered, min_train=20, min_test=10)
+    changed = _chronological_calibration_holdout(altered, min_train=20, min_test=10, min_train_dates=10, min_test_dates=5)
     assert changed["Platt intercept (train only)"] == result["Platt intercept (train only)"]
     assert changed["Platt slope (train only)"] == result["Platt slope (train only)"]
 
@@ -146,4 +146,22 @@ def test_chronological_calibration_does_not_claim_success_with_small_archive():
     result = _chronological_calibration_holdout(frame)
     assert result["Calibration train N"] < 200
     assert result["Calibration holdout N"] < 100
+    assert result["Calibration holdout status"].startswith("INSUFFICIENT CHRONOLOGICAL SAMPLE")
+
+
+def test_calibration_requires_minimum_distinct_dates_not_only_row_count():
+    from engine.market_history import _chronological_calibration_holdout
+    rows = []
+    for day in range(2):
+        for slot in range(200):
+            rows.append({
+                "GAME_DATE": f"2026-10-{day+1:02d}",
+                "Predicted OVER probability": 0.25 + (slot % 5) * 0.1,
+                "Observed OVER": float(slot % 2),
+            })
+    result = _chronological_calibration_holdout(pd.DataFrame(rows), min_train=100,
+                                                min_test=100, min_train_dates=10,
+                                                min_test_dates=5)
+    assert result["Calibration train N"] >= 100
+    assert result["Calibration holdout N"] >= 100
     assert result["Calibration holdout status"].startswith("INSUFFICIENT CHRONOLOGICAL SAMPLE")
