@@ -284,8 +284,13 @@ def reconcile_injury_sources(espn_injuries, official_injuries):
             if column not in frame.columns:
                 frame[column] = ""
     def key(row):
-        return (normalize_name(row.get("PLAYER_NAME")),
-                canonical_team_abbr(row.get("TEAM_ABBREVIATION")))
+        name = str(row.get("PLAYER_NAME", "") or "").strip()
+        # NBA's PDF tables use "Last, First"; ESPN uses "First Last".
+        if "," in name:
+            last, first = [part.strip() for part in name.split(",", 1)]
+            if first:
+                name = first + " " + last
+        return (normalize_name(name), canonical_team_abbr(row.get("TEAM_ABBREVIATION")))
 
     records = {}
     for source_frame in (espn, official):
