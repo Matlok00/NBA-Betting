@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.3
+# NBA EDGE ENGINE — Build 3.4
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -10,7 +10,7 @@ This is a functional project foundation, not a fully validated betting model. It
 - ESPN scoreboard fetch for a selected date.
 - NBA live scoreboard adapter for current UTC date, used as an independent schedule cross-check.
 - NBA Stats player and team season tables via `nba_api`.
-- Best-effort official NBA injury report PDF retrieval; if unavailable or parsing fails, the app says UNAVAILABLE.
+- Dynamic discovery of the latest official NBA injury-report PDF from the NBA injury index, with a bounded 15-minute CDN fallback and structured PDF table parsing.
 - Multi-source schedule comparison with VERIFIED / CONFLICTING labels.
 - CSV import for sportsbook lines and user/model projections.
 - Edge, implied probability and simplified EV calculation.
@@ -28,7 +28,7 @@ This is a functional project foundation, not a fully validated betting model. It
 
 ## Current limitations
 - The NBA scoreboard live endpoint is current-date oriented. For a different date, the second schedule source is reported unavailable rather than compared incorrectly.
-- The injury PDF adapter currently uses best-effort URL discovery for the build date and may return UNAVAILABLE. A production version needs dynamic official report discovery and robust PDF table extraction.
+- Official injury-report parsing is conservative: only structured rows with recognised team/player/status are accepted. If PDF parsing or discovery fails, that source is UNAVAILABLE; ESPN remains separately visible. A player missing from a report is never assumed AVAILABLE.
 - NBA Stats player/team tables currently have one provider; they are not falsely labelled cross-verified.
 - Tracking endpoints (potential assists, rebound chances, matchup tracking) are not yet fully integrated as live provider adapters.
 - Betclic/Superbet odds are not automatically retrieved. Use CSV import. Do not scrape accounts or bypass access controls.
@@ -161,3 +161,13 @@ GitHub Actions runs the offline pytest suite on pushes and pull requests (`.gith
 
 ### Important interpretation
 PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are useful as reference projections, but they are not yet independently calibrated. FGA / STL / BLK are projected from per-minute production and projected minutes; they should be treated as limited when recent or season samples are small. No line, odds, hit probability or edge is invented by this build.
+
+
+## Build 3.4 — dual-source injury verification
+- Official NBA report discovery no longer uses hardcoded dated PDF URLs. It scrapes the NBA injury-report index, selects the newest report not later than the current US Eastern time, and falls back to a bounded 15-minute CDN filename search.
+- The PDF parser extracts structured team/player/status/reason rows and normalises NBA's "Last, First" player names for matching with ESPN.
+- ESPN and NBA official designations are reconciled by normalised player name + team. Matching statuses retain both source labels; disagreements become `CONFLICTING` and are excluded from recommendations until resolved.
+- If one provider is unavailable, the other remains visible as `PARTIALLY VERIFIED`; if both are unavailable, availability is `NO DATA`. A missing row is never converted into AVAILABLE.
+- UI diagnostics show the status of each provider and link to the exact official PDF used.
+- Offline tests cover dynamic URL selection, future-report rejection, PDF table parsing, source agreement/conflict and outage handling.
+- This build verifies designations from two sources; it does not yet backfill historical injury states or independently verify every player not listed in either feed.
