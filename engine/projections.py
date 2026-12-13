@@ -8,7 +8,7 @@ import pandas as pd
 
 from .minutes import project_minutes
 
-PROJECTION_API_VERSION = 11
+PROJECTION_API_VERSION = 12
 
 MARKETS = ["PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK", "PRA", "PR", "PA"]
 MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M", "FGA": "FGA", "STL": "STL", "BLK": "BLK"}
@@ -72,29 +72,57 @@ def _rate_projection(season_row, row10, row5, stat, min_season, min10, min5,
     return season_rate * (1.0 - weight) + recent * weight, weight, season_rate, recent
 
 
-def _shot_profile(row, minutes):
-    if row is None or minutes is None or minutes <= 0:
-        return {}
-    fga, fg3a = num(row, "FGA"), num(row, "FG3A")
-    fgm, fg3m = num(row, "FGM"), num(row, "FG3M")
-    fta, ftm = num(row, "FTA"), num(row, "FTM")
-    result = {}
-    if fga is not None and fg3a is not None and fgm is not None and fg3m is not None:
-        two_pa = max(0.0, fga - fg3a)
-        two_pm = max(0.0, fgm - fg3m)
-        result["two_pa_rate"] = two_pa / minutes
-        result["two_pct"] = two_pm / two_pa if two_pa > 0 else None
-        result["three_pa_rate"] = max(0.0, fg3a) / minutes
-        result["three_pct"] = fg3m / fg3a if fg3a > 0 else None
-    if fta is not None:
-        result["fta_rate"] = max(0.0, fta) / minutes
-        result["ft_pct"] = ftm / fta if ftm is not None and fta > 0 else None
-    return result
+def _shot_opportunity_projection(season_row, row10, row5, min_season, min10,
+                                 min5, gp10, gp5, projected_minutes):
+    """Project shot attempts and makes from consistently blended per-minute rates.
 
+    A complete, internally coherent six-stat shooting profile is required. If any
+    required component is absent or contradictory, callers must use the ordinary
+    per-minute market baseline rather than silently treating missing shots as zero.
+    """
+    stats = ("FGA", "FG3A", "FGM", "FG3M", "FTA", "FTM")
+    rates = {}
+    for stat in stats:
+        rate, _, _, _ = _rate_projection(
+            season_row, row10, row5, stat, min_season, min10, min5, gp10, gp5
+        )
+        if rate is None or rate < 0:
+            return {"status": "INCOMPLETE — PER-MINUTE FALLBACK"}
+        rates[stat] = rate
 
-def _blend_profiles(profiles, weights):
-    keys = set().union(*(p.keys() for p in profiles if p))
-    return {key: _weighted([p.get(key) for p in profiles], weights) for key in keys}
+    # Check the blended rates before deriving twos; this catches provider schema
+    # errors and impossible made/attempted combinations.
+    tolerance = 1e-6
+    if (rates["FG3A"] > rates["FGA"] + tolerance
+            or rates["FGM"] > rates["FGA"] + tolerance
+            or rates["FG3M"] > rates["FG3A"] + tolerance
+            or rates["FG3M"] > rates["FGM"] + tolerance
+            or rates["FTM"] > rates["FTA"] + tolerance):
+        return {"status": "INCONSISTENT — PER-MINUTE FALLBACK"}
+
+    two_pa_rate = rates["FGA"] - rates["FG3A"]
+    two_pm_rate = rates["FGM"] - rates["FG3M"]
+    if two_pm_rate > two_pa_rate + tolerance:
+        return {"status": "INCONSISTENT — PER-MINUTE FALLBACK"}
+
+    projected = {f"Projected {stat}": rates[stat] * projected_minutes for stat in stats}
+    projected.update({
+        "Projected 2PA": two_pa_rate * projected_minutes,
+        "Projected 2PM": two_pm_rate * projected_minutes,
+        "Projected 3PA": rates["FG3A"] * projected_minutes,
+        "Projected 3PM": rates["FG3M"] * projected_minutes,
+        "Projected FTM": rates["FTM"] * projected_minutes,
+        "2P%": (100.0 * two_pm_rate / two_pa_rate) if two_pa_rate > 0 else None,
+        "3P%": (100.0 * rates["FG3M"] / rates["FG3A"]) if rates["FG3A"] > 0 else None,
+        "FT%": (100.0 * rates["FTM"] / rates["FTA"]) if rates["FTA"] > 0 else None,
+        "status": "APPLIED — SHOT OPPORTUNITY DECOMPOSITION",
+    })
+    projected["Points from shots"] = (
+        2.0 * projected["Projected 2PM"]
+        + 3.0 * projected["Projected 3PM"]
+        + projected["Projected FTM"]
+    )
+    return projected
 
 
 def _factor(value, lower, upper):
@@ -222,31 +250,30 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 continue
 
             base = rate * minutes
-            shot_info = {}
-            profile = _blend_profiles(
-                [_shot_profile(player, season_min), _shot_profile(row10, min10), _shot_profile(row5, min5)],
-                [0.55, 0.30, 0.15]
+            shot_model = _shot_opportunity_projection(
+                player, row10, row5, season_min, min10, min5, gp10, gp5, minutes
             )
-            if market in ("PTS", "3PM") and profile:
-                two_rate = profile.get("two_pa_rate")
-                two_pct = profile.get("two_pct")
-                three_rate = profile.get("three_pa_rate")
-                three_pct = profile.get("three_pct")
-                ft_rate = profile.get("fta_rate")
-                ft_pct = profile.get("ft_pct")
-                if market == "PTS" and all(x is not None for x in (two_rate, two_pct, three_rate, three_pct)):
-                    base = minutes * (2 * two_rate * two_pct + 3 * three_rate * three_pct
-                                      + (ft_rate or 0.0) * (ft_pct or 0.0))
-                elif market == "3PM" and three_rate is not None and three_pct is not None:
-                    base = minutes * three_rate * three_pct
-                shot_info = {
-                    "Projected FGA": round(minutes * ((two_rate or 0.0) + (three_rate or 0.0)), 1),
-                    "Projected 3PA": round(minutes * (three_rate or 0.0), 1),
-                    "Projected FTA": round(minutes * (ft_rate or 0.0), 1),
-                    "2P%": round(two_pct * 100, 1) if two_pct is not None else "NO DATA",
-                    "3P%": round(three_pct * 100, 1) if three_pct is not None else "NO DATA",
-                    "FT%": round(ft_pct * 100, 1) if ft_pct is not None else "NO DATA",
-                }
+            shot_info = {
+                "Shot model status": shot_model.get("status", "NO DATA"),
+                "Projected FGA": round(shot_model["Projected FGA"], 1) if "Projected FGA" in shot_model else "NO DATA",
+                "Projected 2PA": round(shot_model["Projected 2PA"], 1) if "Projected 2PA" in shot_model else "NO DATA",
+                "Projected 2PM": round(shot_model["Projected 2PM"], 1) if "Projected 2PM" in shot_model else "NO DATA",
+                "Projected 3PA": round(shot_model["Projected 3PA"], 1) if "Projected 3PA" in shot_model else "NO DATA",
+                "Projected 3PM": round(shot_model["Projected 3PM"], 1) if "Projected 3PM" in shot_model else "NO DATA",
+                "Projected FTA": round(shot_model["Projected FTA"], 1) if "Projected FTA" in shot_model else "NO DATA",
+                "Projected FTM": round(shot_model["Projected FTM"], 1) if "Projected FTM" in shot_model else "NO DATA",
+                "2P%": round(shot_model["2P%"], 1) if shot_model.get("2P%") is not None else "NO DATA",
+                "3P%": round(shot_model["3P%"], 1) if shot_model.get("3P%") is not None else "NO DATA",
+                "FT%": round(shot_model["FT%"], 1) if shot_model.get("FT%") is not None else "NO DATA",
+                "Points from shots": round(shot_model["Points from shots"], 2) if "Points from shots" in shot_model else "NO DATA",
+            }
+            if shot_model.get("status") == "APPLIED — SHOT OPPORTUNITY DECOMPOSITION":
+                if market == "PTS":
+                    base = shot_model["Points from shots"]
+                elif market == "3PM":
+                    base = shot_model["Projected 3PM"]
+                elif market == "FGA":
+                    base = shot_model["Projected FGA"]
 
             # Opponent totals are pace-normalised before comparing to league average.
             allowed_col = OPP_COLS[market]
@@ -326,7 +353,8 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Volatility status": "PROXY — NOT BACKTESTED",
                 "Data status": " · ".join(data_status),
                 "Projection quality": projection_quality,
-                "Model note": ("Minutes × per-minute production, sample-aware minutes baseline and season-shrunk L10/L5 form, pace and pace-normalised opponent allowance. "
+                "Model note": ("Minutes-first projection with season-shrunk L10/L5 rates, pace and pace-normalised opponent allowance. "
+                               "PTS/3PM/FGA use a complete, consistency-checked shot-opportunity decomposition when available; otherwise they fall back to per-minute rates. "
                                "Injury absences are contextual only; no unsupported minute redistribution is applied."),
             }
             output.append(row)
