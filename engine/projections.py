@@ -62,7 +62,9 @@ def _rate_projection(season_row, row10, row5, stat, min_season, min10, min5,
     recent = _weighted([rate10, rate5], [0.70, 0.30])
     weight = _recent_weight(gp10, gp5)
     if season_rate is None:
-        return recent, weight, season_rate, recent
+        # Without a season baseline, recent form is the entire estimate.
+        # Report that honestly instead of displaying a 45% blend weight.
+        return recent, (1.0 if recent is not None else 0.0), season_rate, recent
     if recent is None:
         return season_rate, 0.0, season_rate, None
     return season_rate * (1.0 - weight) + recent * weight, weight, season_rate, recent
@@ -244,12 +246,14 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
             estimated_sd = max(0.8, projection * cv)
             fair_line = round(projection * 2.0) / 2.0
             recent_change = ((recent_rate / season_rate) - 1.0) if recent_rate is not None and season_rate else None
-            if recent_weight > 0 and recent_change is not None:
+            if season_rate is None and recent_rate is not None:
+                form_status = "RECENT ONLY — NO SEASON BASELINE"
+            elif recent_weight > 0 and recent_change is not None:
                 form_status = "RECENT FORM BLENDED"
             elif season_rate is not None:
                 form_status = "SEASON BASELINE"
             else:
-                form_status = "RECENT ONLY"
+                form_status = "NO BASELINE"
 
             data_status = []
             data_status.append(form_status)
