@@ -51,3 +51,70 @@ def test_pbpstats_parser_does_not_invent_values_from_missing_fields():
     )
     assert team.empty
     assert opponent.empty
+
+
+
+def test_parse_pbpstats_opponent_totals_normalizes_full_market_defense():
+    import pandas as pd
+    from engine.pbpstats_context import parse_pbpstats_opponent_totals
+
+    team_stats = pd.DataFrame([
+        {"TEAM_ABBREVIATION": "BOS", "PACE": 100.0},
+        {"TEAM_ABBREVIATION": "LAL", "PACE": 98.0},
+    ])
+    payload = {"multi_row_table_data": [
+        {
+            "TeamAbbreviation": "BOS", "OffPoss": 7000,
+            "Points": 7700, "Rebounds": 3150, "Assists": 2100,
+            "FG3M": 980, "FG3A": 2800, "FG2M": 1800, "FG2A": 3500,
+            "Steals": 700, "Blocks": 350, "Turnovers": 1050,
+            "OffRebounds": 700, "DefRebounds": 2450, "FTA": 1400,
+            "PtsPutbacks": 350, "SecondChancePoints": 700,
+        },
+        {"TeamAbbreviation": "LAL", "OffPoss": 6800, "Points": 7000},
+        {"TeamAbbreviation": "XYZ", "OffPoss": 7000, "Points": 7700},
+    ]}
+    frame, meta = parse_pbpstats_opponent_totals(payload, team_stats, ["BOS", "LAL"])
+    bos = frame.loc[frame.TEAM_ABBREVIATION == "BOS"].iloc[0]
+    assert bos["OPP_PTS"] == pytest.approx(110.0)
+    assert bos["OPP_REB"] == pytest.approx(45.0)
+    assert bos["OPP_AST"] == pytest.approx(30.0)
+    assert bos["OPP_FGA"] == pytest.approx(90.0)
+    assert bos["OPP_FG3M"] == pytest.approx(14.0)
+    assert bos["OPP_STL"] == pytest.approx(10.0)
+    assert bos["OPP_BLK"] == pytest.approx(5.0)
+    assert bos["OPP_TOV"] == pytest.approx(15.0)
+    assert bos["OPP_OREB"] == pytest.approx(10.0)
+    assert bos["OPP_DREB"] == pytest.approx(35.0)
+    assert bos["OPP_FTA"] == pytest.approx(20.0)
+    assert meta["received_teams"] == 2
+
+
+def test_pbpstats_opponent_totals_rejects_missing_pace_or_possessions():
+    import pandas as pd
+    from engine.pbpstats_context import parse_pbpstats_opponent_totals
+
+    payload = {"multi_row_table_data": [
+        {"TeamAbbreviation": "BOS", "OffPoss": 7000, "Points": 7700},
+        {"TeamAbbreviation": "LAL", "OffPoss": 0, "Points": 7000},
+    ]}
+    frame, meta = parse_pbpstats_opponent_totals(
+        payload, pd.DataFrame([{"TEAM_ABBREVIATION": "BOS", "PACE": None}]), ["BOS", "LAL"]
+    )
+    assert frame.empty
+    assert meta["received_teams"] == 0
+
+
+def test_pbpstats_opponent_totals_does_not_infer_unknown_or_invalid_columns():
+    import pandas as pd
+    from engine.pbpstats_context import parse_pbpstats_opponent_totals
+
+    payload = {"multi_row_table_data": [
+        {"TeamAbbreviation": "BOS", "OffPoss": 7000, "MysteryMetric": 999999},
+    ]}
+    frame, meta = parse_pbpstats_opponent_totals(
+        payload, pd.DataFrame([{"TEAM_ABBREVIATION": "BOS", "PACE": 100.0}]), ["BOS"]
+    )
+    assert frame.empty
+    assert meta["recognized_provider_fields"] == []
+    assert meta["output_metrics"] == []
