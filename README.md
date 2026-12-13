@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.1
+# NBA EDGE ENGINE — Build 3.2
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -143,3 +143,9 @@ GitHub Actions runs the offline pytest suite on pushes and pull requests (`.gith
 - Critical limitation: historical non-appearance does not reveal whether the player was injured, rested, suspended, or a DNP. The output is therefore PARTIALLY VERIFIED and is not a trained ML model. No uplift is applied when history is insufficient or the injury feed is unavailable.
 - The model currently uses the current-season logs of the players on the current ESPN rosters. It does not yet include historical roster transactions, official archived injury reports, lineup/on-off splits, or multi-season training data.
 - Added offline tests for ESPN gamelog parsing, historical absence/presence comparison, minimum sample thresholds, feed-unavailable safety and downstream projection recalculation.
+
+
+## Build 3.2 — roster integrity and sample-aware projection quality
+- A roster gate rejects blank ESPN IDs, duplicate player IDs, and players returned under teams outside the selected slate. It reports missing slate teams and dropped records rather than silently using them.
+- Projection quality flags season samples below 10 games as LIMITED, even if a recent row exists. A large minutes sample alone cannot make a weak market baseline look fully contextual.
+- These checks improve data integrity and labeling; they do not independently verify the live ESPN feed or validate model accuracy.
