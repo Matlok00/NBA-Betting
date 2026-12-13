@@ -105,7 +105,7 @@ def _factor(value, lower, upper):
 
 def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                              opponent_by_team=None, opponent_stats=None,
-                             recent_stats_5=None, recent_stats_10=None):
+                             recent_stats_5=None, recent_stats_10=None,\n                             minute_adjustments=None):
     """Build per-player/per-market projections from season, L10/L5 and team context."""
     if player_stats is None or player_stats.empty:
         return pd.DataFrame()
@@ -115,7 +115,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                        else recent_stats if recent_stats is not None else pd.DataFrame())
     team_stats = team_stats if team_stats is not None else pd.DataFrame()
     opponent_stats = opponent_stats if opponent_stats is not None else pd.DataFrame()
-    opponents = opponent_by_team if isinstance(opponent_by_team, dict) else {}
+    opponents = opponent_by_team if isinstance(opponent_by_team, dict) else {}\n    minute_adjustments = minute_adjustments if isinstance(minute_adjustments, dict) else {}
 
     l5, l10 = _lookup(recent_stats_5, "PLAYER_ID"), _lookup(recent_stats_10, "PLAYER_ID")
     team_l = _lookup(team_stats, "TEAM_ABBREVIATION")
@@ -163,7 +163,13 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
         minute_model = project_minutes(
             season_min, min10, min5, num(player, "GP"), gp10, gp5
         )
-        minutes = minute_model["projected_minutes"]
+        base_minutes = minute_model["projected_minutes"]
+        rotation = minute_adjustments.get(pid, {})
+        rotation_adjustment = num(rotation, "minutes") if isinstance(rotation, dict) else None
+        rotation_adjustment = max(0.0, rotation_adjustment or 0.0)
+        minutes = min(MAX_MINUTES, base_minutes + rotation_adjustment) if base_minutes is not None else None
+        minute_model["projected_minutes"] = round(minutes, 1) if minutes is not None else None
+        minute_model["injury_adjustment_minutes"] = round(minutes - base_minutes, 1) if minutes is not None and base_minutes is not None else 0.0
         if minutes is None or not (MIN_MINUTES <= minutes <= MAX_MINUTES):
             continue
         minute_trend = (minute_model["trend_pct"] / 100.0
@@ -194,6 +200,10 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
             "Minutes role signal": minute_model["role_signal"],
             "L5-L10 minutes gap": minute_model["l5_l10_gap"],
             "Injury minutes adjustment": minute_model["injury_adjustment_minutes"],
+            "Rotation adjustment status": rotation.get("status", "NO HISTORICAL SIGNAL") if isinstance(rotation, dict) else "NO HISTORICAL SIGNAL",
+            "Rotation evidence": rotation.get("evidence", "") if isinstance(rotation, dict) else "",
+            "Rotation OUT teammates": rotation.get("out_teammates", "") if isinstance(rotation, dict) else "",
+            "Rotation method": "Historical same-player minutes with teammate absent vs present; heavily shrunk and capped." if rotation_adjustment > 0 else "No supported historical uplift applied.",
             "Minutes method": minute_model["method"],
             "Pace factor": round(pace_factor, 3),
             "Pace status": "APPLIED" if pace_factor != 1.0 else ("NO DATA" if not (team_pace and opponent_pace and league_pace) else "NEUTRAL"),
