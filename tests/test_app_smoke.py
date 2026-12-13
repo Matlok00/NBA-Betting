@@ -399,6 +399,12 @@ def test_projection_assertion_failure_is_reported_with_stage_and_keeps_roster(pa
     assert failure["stage"] == "main player projection calculation"
     assert failure["exception_type"] == "AssertionError"
     assert "synthetic projection failure" in failure["traceback"]
+    checkpoint_stages = [item["stage"] for item in failure["checkpoints"]]
+    assert "roster validated" in checkpoint_stages
+    assert "recent form merged" in checkpoint_stages
+    assert "projection inputs ready" in checkpoint_stages
+    assert "base projections created" not in checkpoint_stages
     report = next(item.value for item in at.code if "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY" in item.value)
     assert "Etap generowania: main player projection calculation" in report
+    assert "roster validated" in report and "projection inputs ready" in report
     assert "AssertionError" in report
