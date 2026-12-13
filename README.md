@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.28
+# NBA EDGE ENGINE — Build 3.33
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -415,3 +415,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Extracted team offense/volume fields are namespaced as `TEAM_*`; they are not mislabeled as opponent-allowed defense and are not used to invent defensive matchup factors.
 - ESPN status now remains `PARTIAL` unless every requested team has both pace and opponent-defense coverage. Diagnostics separately show pace coverage, defensive coverage, and recognized team per-game metrics.
 - Added parser regression tests for explicit-rate labels and rejection of generic totals.
+
+
+## Build 3.33 — Conservative Pick Decision Engine
+- Adds `engine/pick_engine.py`: a fail-closed decision layer for user-entered bookmaker lines and odds.
+- A row can become `PICK CANDIDATE — MANUAL REVIEW` only when volatility is explicitly calibrated from prior out-of-sample residuals, the probability output carries the calibrated-input status, minutes confidence is HIGH, projection quality is CONTEXTUAL, player eligibility passes, injury reconciliation is DUAL SOURCE, player status is AVAILABLE/PROBABLE, line confirmation is supplied, edge is at least 3.0 percentage points and EV is positive at odds of at least 1.65.
+- Missing or unverified inputs produce WATCHLIST or NO BET with explicit blockers. The decision is a review candidate, not an instruction to place a wager.
+- The bulk line-comparison UI now carries projection quality, minutes confidence, availability and injury-source status into the decision layer. User confirmation applies only to the entered line/odds, not to the underlying model.
+- The engine does not create lines or odds, and it does not upgrade an uncalibrated probability to a verified edge.
+- Added tests for positive-path gates, uncalibrated volatility, injury/availability failures, minimum odds/edge and missing-field behavior.
