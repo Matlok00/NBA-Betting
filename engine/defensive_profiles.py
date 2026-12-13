@@ -77,7 +77,7 @@ def build_archetype_defense_profile(game_logs, roster, as_of_date=None,
     logs = game_logs.copy()
     logs["PLAYER_ID"] = logs["PLAYER_ID"].astype(str)
     logs["EVENT_ID"] = logs["EVENT_ID"].astype(str)
-    logs["OPPONENT"] = logs["OPPONENT"].map(canonical_team_abbr)
+    logs["OPPONENT"] = logs["OPPONENT"].fillna("").map(canonical_team_abbr)
     if "GAME_DATE" in logs.columns:
         dates = pd.to_datetime(logs["GAME_DATE"], errors="coerce", utc=True)
         if as_of_date is not None:
@@ -95,7 +95,7 @@ def build_archetype_defense_profile(game_logs, roster, as_of_date=None,
     roster_use["PLAYER_ID"] = roster_use["PLAYER_ID"].astype(str)
     logs = logs.merge(roster_use, on="PLAYER_ID", how="inner", validate="many_to_one")
     for col in STAT_COLUMNS:
-        logs[col] = pd.to_numeric(logs[col], errors="coerce") if col in logs else pd.NA
+        logs[col] = pd.to_numeric(logs[col], errors="coerce") if col in logs else float("nan")
     logs = logs.drop_duplicates(["PLAYER_ID", "EVENT_ID"])
     logs = logs.loc[logs["OPPONENT"].astype(str).str.len().gt(0)
                     & logs["EVENT_ID"].str.len().gt(0)].copy()
@@ -210,7 +210,8 @@ def attach_archetype_defense_context(projections, roster, profile):
 def build_player_archetype_map(game_logs, as_of_date=None,
                                min_classification_games=MIN_CLASSIFICATION_GAMES):
     """Return player-ID → archetype map, using only logs before the optional cutoff."""
-    if game_logs is None or game_logs.empty or "PLAYER_ID" not in game_logs:
+    if (game_logs is None or game_logs.empty
+            or not {"PLAYER_ID", "EVENT_ID"}.issubset(game_logs.columns)):
         return pd.DataFrame(columns=["PLAYER_ID", "Archetype"])
     logs = game_logs.copy()
     if as_of_date is not None:
@@ -221,7 +222,7 @@ def build_player_archetype_map(game_logs, as_of_date=None,
         cutoff = cutoff.tz_localize("UTC") if cutoff.tzinfo is None else cutoff.tz_convert("UTC")
         logs = logs.loc[dates < cutoff].copy()
     for col in STAT_COLUMNS:
-        logs[col] = pd.to_numeric(logs[col], errors="coerce") if col in logs else pd.NA
+        logs[col] = pd.to_numeric(logs[col], errors="coerce") if col in logs else float("nan")
     logs["PLAYER_ID"] = logs["PLAYER_ID"].astype(str)
     stats = logs.groupby("PLAYER_ID")[STAT_COLUMNS].mean()
     stats["GP"] = logs.groupby("PLAYER_ID")["EVENT_ID"].nunique()
