@@ -397,3 +397,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Exposes opportunity shadow projection, delta, conversion, sample alignment, and rate diagnostics in the candidate shortlist.
 - Opportunity shadow signals remain diagnostic only: they do not alter the primary projection, ranking score, fair line, or betting probability.
 - Offline tests cover sample mismatch rejection, implausible rates, and shortlist visibility without ranking influence.
+
+
+## Build 3.31 — Retry-safe PBP Stats retrieval
+
+- PBP Stats team-context and opponent-totals requests now cache successful/usable results, but raise inside the cached layer on outages or unusable responses. Streamlit therefore does not cache transient failures as empty data for the full 30-minute TTL.
+- Public wrapper functions preserve the diagnostic contract: they return explicit `UNAVAILABLE` results with `retryable: true` instead of crashing the scan.
+- App module reload gate updated to adapter version 5; diagnostic output exposes whether opponent-total failures are retryable.
+- Added regression tests proving repeated calls retry both team/opponent context requests and opponent totals after simulated read timeouts.
+- This improves recovery from transient provider outages; it does not make PBP Stats available when the provider itself times out.
