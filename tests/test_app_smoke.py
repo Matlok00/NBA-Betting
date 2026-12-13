@@ -408,3 +408,29 @@ def test_projection_assertion_failure_is_reported_with_stage_and_keeps_roster(pa
     assert "Etap generowania: main player projection calculation" in report
     assert "roster validated" in report and "projection inputs ready" in report
     assert "AssertionError" in report
+
+
+def test_full_scan_survives_duplicate_team_context_metric_columns(patched):
+    def duplicate_team_stats(season):
+        return pd.DataFrame(
+            [["LAL", 101.0, None], ["DEN", None, 98.0], ["BOS", 94.0, None]],
+            columns=["TEAM_ABBREVIATION", "PACE", "PACE"],
+        )
+
+    def duplicate_opponent_stats(season):
+        return pd.DataFrame(
+            [["LAL", 118.0, None, 45.0, None],
+             ["DEN", None, 112.0, None, 43.0]],
+            columns=["TEAM_ABBREVIATION", "OPP_PTS", "OPP_PTS", "OPP_REB", "OPP_REB"],
+        )
+
+    patched.setattr(sources, "fetch_nba_team_stats", duplicate_team_stats)
+    patched.setattr(sources, "fetch_nba_team_opponent_stats", duplicate_opponent_stats)
+    at = run_scan(None)
+
+    assert not at.exception, [e.value for e in at.exception]
+    assert not at.session_state["projections"].empty
+    assert at.session_state["generation_error"]["status"] == "SUCCESS"
+    team_context = at.session_state["team_stats_context"]
+    assert not team_context.columns.duplicated().any()
+    assert team_context.set_index("TEAM_ABBREVIATION").loc["LAL", "PACE"] == 101.0
