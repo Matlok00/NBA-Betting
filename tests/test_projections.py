@@ -156,3 +156,16 @@ def test_historical_rotation_uplift_changes_minutes_and_player_projections():
     assert adjusted["Injury minutes adjustment"] == 3.0
     assert adjusted["Rotation adjustment status"].startswith("HISTORICAL NON-APPEARANCE")
     assert adjusted["Projection"] > base["Projection"]
+
+
+def test_small_season_sample_cannot_be_labeled_contextual():
+    players = espn_players().copy()
+    players["GP"] = 6
+    recent, _ = match_recent_to_espn(players, nba_recent())
+    df = build_player_projections(
+        players, recent_stats_10=recent, recent_stats_5=recent,
+        team_stats=team_stats(), opponent_stats=opponent_stats(),
+        opponent_by_team={"LAL": "DEN"}
+    )
+    row = pts_row(df)
+    assert row["Projection quality"] == "LIMITED — SEASON SAMPLE <10"
