@@ -531,3 +531,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Each checkpoint records small counts rather than copying source data, allowing the diagnostic report to show the last completed stage and the exact input sizes at failure.
 - Extended the synthetic projection-failure test to verify that checkpoints stop at the injected failure and that the report exposes the pipeline trace.
 - Checkpoints are observability only; unavailable optional feeds remain non-fatal and are not replaced with fabricated values.
+
+
+## Build 3.49 — Rotation history performance
+- Replaced repeated full scans of every team game for every player-game with a precomputed per-player appearance-date index and binary search for nearest prior/next appearances.
+- Preserves the same active-window rule: a player is treated as a likely active teammate only when observed both before and after the target game within the configured window.
+- Added regression coverage for the active-window behavior and a module version guard so Streamlit cannot keep the older in-memory rotation implementation after redeploy.
+- This reduces CPU work for rotation history; it does not change the conservative, non-causal interpretation of historical non-appearances.
