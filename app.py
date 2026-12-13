@@ -39,7 +39,10 @@ apply_availability = injury_module.apply_availability
 fetch_espn_injuries = injury_module.fetch_espn_injuries
 reconcile_injury_sources = injury_module.reconcile_injury_sources
 from engine.players import match_recent_to_espn
-from engine.rotation import estimate_rotation_adjustments
+import engine.rotation as rotation_module
+if getattr(rotation_module, "ROTATION_ENGINE_VERSION", 0) < 2:
+    importlib.reload(rotation_module)
+estimate_rotation_adjustments = rotation_module.estimate_rotation_adjustments
 from engine.model import calculate_edges
 from engine.backtest import walk_forward_backtest, apply_empirical_volatility
 from engine.probability_validation import evaluate_probability_reliability
@@ -337,7 +340,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.48 • Pipeline Checkpoints")
+st.caption("Build 3.49 • Rotation History Optimization")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -871,7 +874,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.48",
+    "Build: 3.49",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
