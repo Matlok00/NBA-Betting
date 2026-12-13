@@ -67,6 +67,8 @@ def _project_from_history(history, market, window):
             return None
         return {
             "Projection": sum(estimate["Projection"] for estimate in estimates),
+            "Season baseline projection": sum(estimate["Season baseline projection"] for estimate in estimates),
+            "Recent10 baseline projection": sum(estimate["Recent10 baseline projection"] for estimate in estimates),
             "Projected minutes": float(np.mean([x["Projected minutes"] for x in estimates])),
             "Base SD": max(0.5, float(paired_values.tail(window).std(ddof=1))),
             "History games": min(estimate["History games"] for estimate in estimates),
@@ -104,6 +106,14 @@ def _project_from_history(history, market, window):
     if rate is None or not math.isfinite(rate) or rate < 0:
         return None
     projection = rate * minutes
+    # Transparent baselines isolate the value of the blended rate model from
+    # a simple season-only or recent-10 per-minute estimate.
+    season_baseline_rate = float(season_row[stat]) / season_minutes if season_minutes > 0 else math.nan
+    recent10_baseline_rate = (
+        float(recent10[stat]) / min10 if min10 > 0 and gp10 >= 3 else math.nan
+    )
+    season_baseline_projection = season_baseline_rate * minutes
+    recent10_baseline_projection = recent10_baseline_rate * minutes
     method = "LIVE CORE RATE + MINUTES REPLAY"
     if market in {"PTS", "3PM", "FGA"}:
         shot = _shot_opportunity_projection(
@@ -124,6 +134,11 @@ def _project_from_history(history, market, window):
         sd = max(0.5, math.sqrt(max(projection, 0.0)))
     return {
         "Projection": max(0.0, float(projection)),
+        "Season baseline projection": max(0.0, float(season_baseline_projection)),
+        "Recent10 baseline projection": (
+            max(0.0, float(recent10_baseline_projection))
+            if math.isfinite(recent10_baseline_projection) else math.nan
+        ),
         "Projected minutes": float(minutes),
         "Base SD": max(0.5, sd),
         "History games": int(len(values)),
@@ -207,8 +222,15 @@ def walk_forward_backtest(game_logs, min_history=5, window=10,
                     "GAME_DATE": game_date,
                     "Market": market,
                     "Projection": estimate["Projection"],
+                    "Season baseline projection": estimate["Season baseline projection"],
+                    "Recent10 baseline projection": estimate["Recent10 baseline projection"],
                     "Actual": float(actual),
                     "Error": estimate["Projection"] - float(actual),
+                    "Season baseline error": estimate["Season baseline projection"] - float(actual),
+                    "Recent10 baseline error": (
+                        estimate["Recent10 baseline projection"] - float(actual)
+                        if math.isfinite(estimate["Recent10 baseline projection"]) else math.nan
+                    ),
                     "Projected minutes": estimate["Projected minutes"],
                     "Actual minutes": float(target["MIN"]),
                     "Base SD": estimate["Base SD"],
@@ -238,12 +260,33 @@ def walk_forward_backtest(game_logs, min_history=5, window=10,
     metric_rows = []
     for market, group in forecast_frame.groupby("Market"):
         errors = group["Projection"] - group["Actual"]
+        season_errors = pd.to_numeric(group["Season baseline error"], errors="coerce").dropna()
+        recent_errors = pd.to_numeric(group["Recent10 baseline error"], errors="coerce").dropna()
+        model_mae = float(errors.abs().mean())
+        season_mae = float(season_errors.abs().mean()) if not season_errors.empty else math.nan
+        recent_mae = float(recent_errors.abs().mean()) if not recent_errors.empty else math.nan
         metric_rows.append({
             "Market": market,
             "N": int(len(group)),
-            "MAE": float(errors.abs().mean()),
+            "MAE": model_mae,
             "RMSE": float(np.sqrt(np.mean(errors ** 2))),
             "Bias": float(errors.mean()),
+            "Season baseline N": int(len(season_errors)),
+            "Season baseline MAE": season_mae,
+            "MAE improvement vs season %": (
+                (season_mae - model_mae) / season_mae * 100.0
+                if math.isfinite(season_mae) and season_mae > 0 else math.nan
+            ),
+            "Model beats season baseline %": (
+                float((errors.abs().to_numpy() < season_errors.abs().to_numpy()).mean() * 100.0)
+                if len(season_errors) == len(errors) and len(errors) else math.nan
+            ),
+            "Recent10 baseline N": int(len(recent_errors)),
+            "Recent10 baseline MAE": recent_mae,
+            "MAE improvement vs recent10 %": (
+                (recent_mae - model_mae) / recent_mae * 100.0
+                if math.isfinite(recent_mae) and recent_mae > 0 else math.nan
+            ),
             "80% interval coverage": float(group["Covered 80%"].mean()),
             "90% interval coverage": float(group["Covered 90%"].mean()),
             "Average predicted SD": float(group["Predicted SD"].mean()),
