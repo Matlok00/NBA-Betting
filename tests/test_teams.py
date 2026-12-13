@@ -40,3 +40,21 @@ def test_canonicalize_team_column_does_not_create_fake_nan_team():
     )
     result = canonicalize_team_column(frame)
     assert result["TEAM_ABBREVIATION"].tolist() == ["LAL", "", "", "WAS"]
+
+
+def test_teams_with_metric_checks_values_not_row_count():
+    from engine.teams import teams_with_metric
+
+    team_frame = pd.DataFrame([
+        {"TEAM_ABBREVIATION": "LAL", "PACE": 101.0},
+        {"TEAM_ABBREVIATION": "DEN", "PACE": pd.NA},
+        {"TEAM_ABBREVIATION": "BOS", "PACE": 98.0},
+    ])
+    defense_frame = pd.DataFrame([
+        {"TEAM_ABBREVIATION": "LAL", "OPP_PTS": 112.0},
+        {"TEAM_ABBREVIATION": "DEN", "OPP_PTS": float("nan")},
+        {"TEAM_ABBREVIATION": "BOS", "OPP_PTS": 108.0},
+    ])
+    assert teams_with_metric(team_frame, "PACE") == {"LAL", "BOS"}
+    assert teams_with_metric(defense_frame, "OPP_PTS") == {"LAL", "BOS"}
+    assert "DEN" not in teams_with_metric(team_frame, "MISSING_METRIC")
