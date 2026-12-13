@@ -56,6 +56,9 @@ def test_recent_form_is_applied_after_player_matching():
     assert "RECENT FORM BLENDED" in row["Data status"]
     assert row["Recent 10 avg"] == 30.0
     assert row["Player ID"] == "1966"
+    assert row["Minutes confidence"] == "HIGH — SEASON + L10"
+    assert row["Minutes recent weight %"] == 45.0
+    assert row["Injury minutes adjustment"] == 0.0
 
 
 def test_pace_and_matchup_factors_apply_when_team_tables_are_supplied():
