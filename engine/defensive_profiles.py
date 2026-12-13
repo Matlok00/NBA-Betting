@@ -172,7 +172,7 @@ def attach_archetype_defense_context(projections, roster, profile):
     result = projections.copy()
     derived = ["Archetype", "Archetype defense status", "Archetype defense team-games",
                "Archetype defense player-games", "Archetype defense players"]
-    derived += [f"{market} factor" for market in MARKET_MAP]
+    derived += [f"Archetype {market} factor" for market in MARKET_MAP]
     result = result.drop(columns=derived, errors="ignore")
     if roster is None or roster.empty or profile is None or profile.empty:
         result["Archetype"] = "UNKNOWN"
