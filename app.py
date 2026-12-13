@@ -337,7 +337,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.46 • Projection Failure Diagnostics")
+st.caption("Build 3.47 • Generation Observability")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -797,6 +797,10 @@ if games:
                         st.session_state["matchup_details"] = pd.DataFrame()
                         st.session_state["matchup_playtype_details"] = pd.DataFrame()
                         st.session_state.source_errors=list(errors or [])
+                        st.session_state.generation_error = {
+                            "status": "SUCCESS", "stage": "complete",
+                            "players_received": len(players), "projections_created": len(result),
+                        }
                         if result.empty:
                             st.session_state.source_errors.insert(0,"Pobrano zawodników, ale model nie utworzył projekcji. Najczęstsza przyczyna: brak MIN (średniej minut) lub brak rozpoznanych statystyk.")
                 except Exception as exc:
@@ -804,6 +808,11 @@ if games:
                     fetched_count = len(players) if "players" in locals() and isinstance(players, pd.DataFrame) else 0
                     st.session_state.player_count = fetched_count
                     trace = traceback.format_exc(limit=8)
+                    st.session_state.generation_error = {
+                        "status": "FAILED", "stage": generation_stage,
+                        "exception_type": type(exc).__name__, "message": str(exc),
+                        "players_received": fetched_count, "traceback": trace[-5000:],
+                    }
                     st.session_state.source_errors = [
                         f"Błąd generowania na etapie [{generation_stage}]: {type(exc).__name__}: {exc}",
                         "TRACEBACK (ostatnie ramki): " + trace[-5000:],
@@ -823,7 +832,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.46",
+    "Build: 3.47",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -885,6 +894,10 @@ _diag_lines = [
     "Status kontuzji: " + str(_diag_injury.get("status", "NO DATA")) + " | ESPN: " + str(_diag_injury.get("espn_status", "NO DATA")) + " | NBA Official: " + str(_diag_injury.get("official_status", "NO DATA")) + " | rekordy: " + str(_diag_injury.get("rows", 0)),
     "Rotacja historyczna: " + str(_diag_rotation.get("status", "NO DATA")) + " | team-games: " + str(_diag_rotation.get("team_games", 0)) + " | player-games: " + str(_diag_rotation.get("history_rows", 0)) + " | skorygowani: " + str(_diag_rotation.get("adjusted_players", 0)),
     "Czasówki źródeł: " + (str(_diag_timing) if _diag_timing else "NO DATA"),
+    "Etap generowania: " + str((st.session_state.get("generation_error", {}) or {}).get("stage", "NOT RECORDED"))
+        + " | status: " + str((st.session_state.get("generation_error", {}) or {}).get("status", "NO DATA"))
+        + " | wyjątek: " + str((st.session_state.get("generation_error", {}) or {}).get("exception_type", "NONE"))
+        + " | gracze zachowani: " + str((st.session_state.get("generation_error", {}) or {}).get("players_received", st.session_state.get("player_count", 0))),
     "Liczba projekcji: " + str(len(_diag_proj)),
     "Walk-forward backtest: " + str((st.session_state.get("backtest_meta", {}) or {}).get("status", "NOT RUN"))
         + " | prognozy OOS: " + str((st.session_state.get("backtest_meta", {}) or {}).get("forecast_rows", 0)),
