@@ -18,7 +18,7 @@ from engine.teams import ESPN_TEAM_IDS, canonical_team_abbr, canonicalize_team_c
 # Streamlit keeps imported modules in memory across redeploys, so an older engine.projections
 # can survive an update and crash with a signature mismatch. Reload it if it is older than
 # this app expects (no Streamlit calls here: set_page_config must stay the first one).
-REQUIRED_PROJECTION_API = 7
+REQUIRED_PROJECTION_API = 8
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     importlib.reload(projections_module)
 build_player_projections = projections_module.build_player_projections
@@ -208,7 +208,7 @@ def stamp():
     return datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%Y-%m-%d %H:%M:%S %Z")
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 2.9 • sample-size aware projections • kontrola jakości")
+st.caption("Build 3.0 • Minutes & Rotation Engine • sample-aware minute projections")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -428,7 +428,7 @@ if not projections.empty:
         "Linia fair jest punktem odniesienia modelu, a nie linią bukmachera ani rekomendacją OVER/UNDER. Zmienność nie jest jeszcze skalibrowana backtestem. "
         + ("Korekty tempa i pace-normalized matchup są stosowane. " if team_ready
            else "Dane tempa/obrony drużyn nie zostały pobrane — korekty tempa i matchupu NIE są stosowane. ")
-        + "Model nie uwzględnia jeszcze automatycznej redystrybucji minut po absencjach ani danych trackingowych."
+        + "Minutes Engine uwzględnia obserwowany trend minut i absencje jako kontekst. Nie rozdziela automatycznie minut nieobecnych bez danych on/off lub lineupowych. Dane trackingowe nadal nie są dostępne."
     )
     recent5_n = st.session_state.get("recent5_count", 0)
     recent10_n = st.session_state.get("recent10_count", 0)
@@ -527,10 +527,11 @@ if not projections.empty:
             st.markdown(f"**{player_name} ({team_name}) vs {opponent_name}**")
             if rank <= 3:
                 st.markdown(f":orange[★ WYSOKA PROJEKCJA — miejsce {rank} wśród pokazanych zawodników]")
-            a, b, c = st.columns(3)
+            a, b, c, d = st.columns(4)
             a.metric("PROJEKCJA MODELU: " + market_labels.get(market, market), round(float(p["Projection"]), 1))
             b.metric("Przewidywane minuty", p["Projected minutes"])
-            c.metric("Średnia sezonowa: " + market, p["Season avg"] if pd.notna(p["Season avg"]) else "NO DATA")
+            c.metric("Wiarygodność minut", str(p.get("Minutes confidence", "NO DATA")).split(" — ")[0])
+            d.metric("Średnia sezonowa: " + market, p["Season avg"] if pd.notna(p["Season avg"]) else "NO DATA")
             st.metric("Linia odniesienia modelu", f'{p["Fair line"]:.1f}' if pd.notna(p.get("Fair line")) else "BRAK")
             st.caption("To linia fair modelu, nie linia bukmachera. Status: " + str(p.get("Recommendation status", "SHORTLIST ONLY")) + ". READY oznacza tylko gotowość do porównania z linią i kursem.")
             avail = p.get("Availability")
@@ -538,6 +539,8 @@ if not projections.empty:
                 st.caption(f"Dostępność: {avail}" + (f" — {p.get('Availability note')}" if p.get("Availability note") else ""))
             if p.get("Absent teammates"):
                 st.caption("Nieobecni koledzy (OUT): " + str(p["Absent teammates"]))
+            st.caption("Rotacja: " + str(p.get("Rotation opportunity status", "NO DATA"))
+                       + " · korekta minut z absencji: " + str(p.get("Applied injury minutes adjustment", 0.0)) + " min")
             with st.expander("Pełne statystyki i szczegóły modelu"):
                 st.write("**Statystyka, której dotyczy projekcja:** " + market_labels.get(market, market))
                 st.write("**Dane zawodnika i obliczenia dostępne w modelu:**")
@@ -554,6 +557,17 @@ if not projections.empty:
                     "Recent 10 minutes": "Minuty w ostatnich 10 meczach",
                     "Recent 5 minutes": "Minuty w ostatnich 5 meczach",
                     "Minutes trend %": "Zmiana minut względem sezonu (%)",
+                    "Minutes recent weight %": "Waga ostatnich minut w prognozie (%)",
+                    "Minutes sample games": "Liczba ostatnich meczów wykorzystanych do oceny minut",
+                    "Minutes season games": "Liczba meczów w sezonowej bazie minut",
+                    "Minutes confidence": "Wiarygodność prognozy minut na podstawie wielkości próby",
+                    "Minutes role signal": "Sygnał zmiany roli na podstawie trendu minut",
+                    "L5-L10 minutes gap": "Różnica średnich minut L5 i L10",
+                    "Injury minutes adjustment": "Korekta minut z absencji (nie stosowana bez dowodów)",
+                    "Minutes method": "Metoda obliczania minut",
+                    "Rotation opportunity status": "Ocena okazji rotacyjnej po absencjach",
+                    "Observed minutes uplift vs season": "Zaobserwowany wzrost minut względem sezonu",
+                    "Applied injury minutes adjustment": "Automatyczna korekta minut z absencji (0 = nie zastosowano)",
                     "Opponent pace-normalized allowed": "Statystyka rywala po korekcie tempa",
                     "League allowed avg": "Średnia ligowa statystyki dopuszczanej",
                     "Matchup status": "Status korekty matchupowej",
