@@ -14,6 +14,7 @@ import requests
 
 from .teams import canonical_team_abbr
 
+OFFICIAL_INJURY_ADAPTER_VERSION = 1
 NBA_INJURY_INDEX = "https://www.nba.com/players/injury-report"
 NBA_PDF_PREFIX = "https://ak-static.cms.nba.com/referee/injury/"
 ET = ZoneInfo("America/New_York")
