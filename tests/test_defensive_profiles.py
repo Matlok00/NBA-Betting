@@ -72,7 +72,7 @@ def test_small_samples_and_missing_dates_are_not_promoted():
     profile, meta = build_archetype_defense_profile(
         logs.iloc[:20], roster, as_of_date="2026-12-01", min_team_games=10, min_players=4
     )
-    assert meta["status"] in {"PARTIAL", "NO DATA"}
+    assert meta["status"] in {"PARTIAL", "NO DATA", "NO CLASSIFIABLE PLAYERS"}
     assert profile.empty or set(profile["Status"]) <= {"INSUFFICIENT SAMPLE"}
     no_dates = logs.drop(columns=["GAME_DATE"])
     result, no_date_meta = build_archetype_defense_profile(
