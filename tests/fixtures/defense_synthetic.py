@@ -37,7 +37,7 @@ def make_full_league_defense_fixture():
                     values["AST"] *= ast_mult
                     log_rows.append({
                         "PLAYER_ID": pid, "PLAYER_NAME": f"{team}-{role}-{player_idx}",
-                        "TEAM_ABBREVIATION": team, "EVENT_ID": f"{team}-{game_idx}",
+                        "TEAM_ABBREVIATION": team, "EVENT_ID": f"{opponent}-{game_idx}",
                         "GAME_DATE": f"2026-11-{1 + game_idx:02d}",
                         "OPPONENT": opponent, **values,
                     })
