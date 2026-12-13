@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.33
+# NBA EDGE ENGINE — Build 3.45
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -509,3 +509,11 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Invalid identity rows are counted in the existing invalid-ID and dropped-row diagnostics before duplicate detection or team joins.
 - Added regression coverage proving null-like strings cannot enter the validated slate roster.
 - This closes a data-identity hole; it does not change player projections or infer missing identities.
+
+
+## Build 3.45 — shortlist eligibility and identity hardening
+- Candidate shortlist eligibility is parsed conservatively. Text values such as `False`, `0`, `None`, and `NaN` cannot pass merely because non-empty strings are truthy in Python.
+- Candidate rows require valid player/team/opponent identities, a supported normalized market, and a finite non-negative projection before ranking.
+- Market labels are normalized for case and surrounding whitespace; invalid rows are excluded rather than ranked with misleading context scores.
+- Added regression coverage for string booleans, null-like identities, malformed projections, and market normalization.
+- This is a shortlist input-integrity correction; it does not change projection accuracy or create bookmaker lines.
