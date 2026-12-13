@@ -90,3 +90,23 @@ def test_over_and_under_ev_use_their_own_recorded_odds():
     assert detail.iloc[0]["OverOdds"] == 1.80
     assert detail.iloc[0]["UnderOdds"] == 2.10
     assert detail.iloc[0]["OVER EV / 1u"] != detail.iloc[0]["UNDER EV / 1u"]
+
+
+def test_null_identifiers_are_rejected_not_stringified_as_nan():
+    frame = lines_frame().iloc[[0]].copy()
+    frame.loc[frame.index[0], "PLAYER_ID"] = None
+    clean, meta = validate_historical_lines(frame)
+    assert clean.empty
+    assert meta["rejected_rows"] == 1
+
+
+def test_duplicate_forecast_keys_fail_closed_without_many_to_many_merge():
+    forecasts = pd.DataFrame([
+        {"PLAYER_ID": "p1", "EVENT_ID": "g1", "GAME_DATE": "2026-12-10",
+         "Market": "PTS", "Projection": 27.0, "Predicted SD": 5.0, "Actual": 29.0},
+        {"PLAYER_ID": "p1", "EVENT_ID": "g1", "GAME_DATE": "2026-12-10",
+         "Market": "PTS", "Projection": 28.0, "Predicted SD": 5.0, "Actual": 29.0},
+    ])
+    detail, metrics, meta = evaluate_historical_line_reliability(forecasts, lines_frame().iloc[[0]])
+    assert detail.empty and metrics.empty
+    assert meta["status"] == "DUPLICATE FORECAST KEYS"
