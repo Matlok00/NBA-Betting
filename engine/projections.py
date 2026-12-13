@@ -8,7 +8,7 @@ import pandas as pd
 
 from .minutes import project_minutes
 
-PROJECTION_API_VERSION = 9
+PROJECTION_API_VERSION = 10
 
 MARKETS = ["PTS", "REB", "AST", "3PM"]
 MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M"}
