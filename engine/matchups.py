@@ -56,6 +56,10 @@ def summarize_player_defenders(matchup_rows, roster, min_matchup_minutes=8.0,
         roster_keys.setdefault(key, []).append(str(player["PLAYER_ID"]))
 
     frame = matchup_rows.copy()
+    for col in ("GP", "MATCHUP_FGM", "MATCHUP_FGA", "MATCHUP_FG3M",
+                "MATCHUP_FG3A", "MATCHUP_AST", "MATCHUP_TOV", "MATCHUP_BLK"):
+        if col not in frame.columns:
+            frame[col] = pd.NA
     frame["OFF_TEAM_ABBREVIATION"] = frame["OFF_TEAM_ABBREVIATION"].map(canonical_team_abbr)
     frame["PLAYER_ID"] = [
         roster_keys.get((normalize_name(name), team), [None])[0]
@@ -175,6 +179,11 @@ def summarize_playtype_matchups(player_offense, team_defense, projections,
             (offense["PLAYER_ID"] == pid)
             & (offense["POSS"] >= float(min_player_possessions))
         ].copy()
+        if "TEAM_ABBREVIATION" in player_types.columns:
+            player_types = player_types[
+                player_types["TEAM_ABBREVIATION"].map(canonical_team_abbr)
+                == canonical_team_abbr(player["Team"])
+            ]
         opponent_types = defense[defense["TEAM_ABBREVIATION"] == opponent]
         valid = player_types.merge(
             opponent_types[["PLAY_TYPE", "POSS", "PPP"]].rename(
