@@ -20,6 +20,7 @@ ROSTERS = {
     "13": {"abbr": "LAL", "players": [("1966", "LeBron James", 34.0, 24.0), ("111", "Austin Reaves", 32.0, 18.0)]},
     "7": {"abbr": "DEN", "players": [("3112335", "Nikola Jokić", 34.5, 26.0), ("222", "Jamal Murray", 33.0, 21.0)]},
 }
+POSITION_BY_PLAYER = {"1966": "SF", "111": "SG", "3112335": "C", "222": "PG"}
 ATHLETES = {pid: (name, mins, pts) for r in ROSTERS.values() for pid, name, mins, pts in r["players"]}
 
 
@@ -39,7 +40,9 @@ def fake_requests_get(url, params=None, headers=None, timeout=None):
         team_id = url.split("/teams/")[1].split("/")[0]
         roster = ROSTERS[team_id]
         return FakeResponse({"team": {"abbreviation": roster["abbr"]},
-                             "athletes": [{"id": pid, "fullName": name} for pid, name, _, _ in roster["players"]]})
+                             "athletes": [{"id": pid, "fullName": name,
+                                          "position": {"abbreviation": POSITION_BY_PLAYER[pid]}}
+                                         for pid, name, _, _ in roster["players"]]})
     if "/athletes/" in url and url.endswith("/stats"):
         pid = url.split("/athletes/")[1].split("/")[0]
         _, mins, pts = ATHLETES[pid]
@@ -323,3 +326,54 @@ def test_app_runs_advanced_direct_matchup_and_synergy_enrichment(patched):
     assert pts["Playtype matchup factor"] > 1.0
     assert at.session_state["matchup_meta"]["defender_players"] == 1
     assert at.session_state["matchup_meta"]["playtype_players"] == 1
+
+
+def test_app_runs_position_and_archetype_defense_analysis(patched):
+    import engine.injuries as injuries
+
+    patched.setattr(injuries, "fetch_espn_injuries", lambda: (
+        pd.DataFrame(columns=injuries.COLUMNS),
+        {"status": "OK", "fetched_at": "t", "rows": 0, "error": ""}))
+
+    def fake_position_logs(records, season_year, max_workers=24, budget_seconds=35):
+        stat_by_id = {
+            "1966": (24, 8, 8, 2, 6, 16, 6, 1, .5),
+            "111": (18, 4, 6, 3, 7, 14, 4, 1, .2),
+            "3112335": (26, 12, 9, 1, 3, 18, 6, .8, 2),
+            "222": (21, 4, 6, 3, 7, 15, 4, 1, .2),
+        }
+        rows = []
+        for game in range(1, 7):
+            for pid, name, team in records:
+                pts, reb, ast, fg3m, fg3a, fga, fta, stl, blk = stat_by_id[pid]
+                opponent = "DEN" if team == "LAL" else "LAL"
+                rows.append({
+                    "PLAYER_ID": pid, "PLAYER_NAME": name, "TEAM_ABBREVIATION": team,
+                    "EVENT_ID": f"{opponent}-{game}", "GAME_DATE": f"2026-11-{game:02d}",
+                    "OPPONENT": opponent, "MIN": 30, "PTS": pts, "REB": reb,
+                    "AST": ast, "FG3M": fg3m, "FG3A": fg3a, "FGA": fga,
+                    "FTA": fta, "STL": stl, "BLK": blk,
+                })
+        frame = pd.DataFrame(rows)
+        return frame, {"requested": len(records), "received": len(records),
+                       "timed_out": 0, "errors": [], "status": "OK",
+                       "game_rows": len(frame)}
+
+    patched.setattr(sources, "fetch_espn_rotation_game_logs", fake_position_logs)
+    at = run_scan(None)
+    assert not at.exception, [e.value for e in at.exception]
+    before = at.session_state["projections"].copy()
+    before_pts = before[(before["Player"] == "Austin Reaves") & (before["Market"] == "PTS")].iloc[0]["Projection"]
+    button = next(
+        button for button in at.button
+        if "ANALIZUJ OBRONĘ: POZYCJE + ARCHETYPY" in button.label
+    )
+    button.click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["position_defense_meta"]["game_rows"] == 24
+    assert "archetype_defense_meta" in at.session_state
+    after = at.session_state["projections"]
+    after_pts = after[(after["Player"] == "Austin Reaves") & (after["Market"] == "PTS")].iloc[0]["Projection"]
+    assert after_pts == before_pts
+    assert "Position defense status" in after.columns
+    assert "Archetype defense status" in after.columns
