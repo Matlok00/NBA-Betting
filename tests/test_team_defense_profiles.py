@@ -110,3 +110,13 @@ def test_team_defense_profile_ranks_weaknesses_by_market():
 def test_small_league_coverage_does_not_claim_weakness_or_strength():
     profile, _ = build_team_defense_profile(sample_totals(), sample_team_stats())
     assert profile["Defense label"].str.contains("LIMITED LEAGUE COVERAGE").all()
+
+
+
+def test_zero_league_baseline_does_not_crash_or_claim_a_weakness():
+    totals = sample_totals()
+    totals["OPP_STL"] = 0.0
+    profile, _ = build_team_defense_profile(totals, sample_team_stats())
+    steals = profile[profile["Market"] == "STL"]
+    assert steals["Raw defense factor"].eq(1.0).all()
+    assert steals["Defense label"].eq("NO LEAGUE BASELINE").all()
