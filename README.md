@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.5
+# NBA EDGE ENGINE — Build 3.6
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -180,3 +180,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - PTS, 3PM and FGA now share the same shot-volume foundation, reducing inconsistencies between related market projections. Shooting percentages are derived from projected makes/attempts, not independently averaged percentages.
 - The diagnostic fields expose projected shot components and the selected model path.
 - This remains a deterministic projection layer, not a trained or backtested model. Opponent shot-profile/zone allowances, tracking data, player-level defensive assignments and calibrated distributions are not yet integrated. The existing opponent PTS allowance is only a conservative team-level proxy.
+
+
+## Build 3.6 — resilient team-context retrieval
+- NBA Stats team/player-recent requests now fail fast after one bounded attempt (8 seconds) instead of repeating long timeouts. The scan budget for the four parallel NBA Stats jobs is 12 seconds.
+- When team pace or opponent-allowed data is incomplete, the app requests ESPN team-statistics endpoints for the slate teams as an independent fallback.
+- The ESPN parser accepts only explicitly named metrics with a per-game/average value. Season totals, unknown fields and inferred values are rejected. If ESPN does not expose a required metric in the returned payload, that metric remains unavailable.
+- NBA Stats values take precedence; ESPN fills only missing cells. The diagnostic report shows ESPN team-context coverage and exactly which metric names were recognised.
+- Added offline parser tests for valid per-game values, rejection of season totals and missing-metric handling.
+- Important: ESPN's team-statistics response schema can vary. This fallback must be confirmed against a live Streamlit run; passing offline tests proves parser behavior, not that ESPN currently supplies pace or opponent metrics.
