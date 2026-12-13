@@ -66,3 +66,24 @@ def test_tracking_evidence_is_visible_and_contributes_to_shortlist_score():
     assert "tracking sample 24 GP" in row["Why selected"]
     baseline = build_candidate_shortlist(sample().iloc[[0]])
     assert row["Context score"] > baseline.iloc[0]["Context score"]
+
+
+def test_opportunity_shadow_is_exposed_but_does_not_change_ranking_score():
+    base = pd.DataFrame([{
+        "Player": "A", "Team": "AAA", "Opponent": "BBB", "Market": "AST",
+        "Projection": 8.0, "Eligible": True, "Projected minutes": 34,
+        "Minutes confidence": "HIGH", "Projection quality": "CONTEXTUAL",
+        "Matchup factor": 1.02, "Matchup status": "APPLIED",
+        "Pace factor": 1.0, "Pace status": "NEUTRAL",
+        "Tracking status": "APPLIED — POTENTIAL ASSISTS", "Tracking sample games": 20,
+        "Tracking blend weight %": 0.0, "Opportunity shadow status": "SHADOW ONLY",
+        "Opportunity shadow projection": 9.0, "Opportunity shadow delta": 1.0,
+        "Opportunity research weight %": 30.0, "Opportunity sample alignment": "ALIGNED",
+        "Opportunity rate per 36": 15.9, "Actual stat rate per 36": 9.0,
+        "Potential assist conversion %": 56.7,
+    }])
+    result = build_candidate_shortlist(base)
+    assert len(result) == 1
+    assert result.iloc[0]["Opportunity shadow projection"] == 9.0
+    assert result.iloc[0]["Opportunity sample alignment"] == "ALIGNED"
+    assert "NOT USED IN RANKING" in result.iloc[0]["Why selected"]
