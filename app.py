@@ -18,7 +18,7 @@ from engine.teams import ESPN_TEAM_IDS, canonical_team_abbr, canonicalize_team_c
 # Streamlit keeps imported modules in memory across redeploys, so an older engine.projections
 # can survive an update and crash with a signature mismatch. Reload it if it is older than
 # this app expects (no Streamlit calls here: set_page_config must stay the first one).
-REQUIRED_PROJECTION_API = 4
+REQUIRED_PROJECTION_API = 5
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     importlib.reload(projections_module)
 build_player_projections = projections_module.build_player_projections
@@ -208,7 +208,7 @@ def stamp():
     return datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%Y-%m-%d %H:%M:%S %Z")
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 2.6 • ESPN Game Logs fallback • NBA Stats • kontrola jakości")
+st.caption("Build 2.7 • ESPN Game Logs fallback • kontrola jakości")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
