@@ -39,6 +39,9 @@ from engine.matchups import (
     summarize_player_defenders, summarize_playtype_matchups, apply_matchup_enrichment,
     match_playtype_players_to_espn
 )
+from engine.position_defense import (
+    build_position_defense_profile, attach_position_defense_context
+)
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
                           canonicalize_team_column)
 
@@ -164,7 +167,14 @@ def fetch_espn_player_baselines(team_ids, season_year):
             pid = str(athlete.get("id") or "").strip()
             name = athlete.get("fullName") or athlete.get("displayName") or athlete.get("name")
             if pid and name:
-                found.append((pid, name, canonical_team_abbr(team_abbr)))
+                raw_position = athlete.get("position") or {}
+                if isinstance(raw_position, dict):
+                    position = (raw_position.get("abbreviation")
+                                or raw_position.get("displayName")
+                                or raw_position.get("name") or "")
+                else:
+                    position = str(raw_position)
+                found.append((pid, name, canonical_team_abbr(team_abbr), position))
         if not athletes:
             raise ValueError("roster nie zawiera tablicy athletes")
         return found
@@ -201,7 +211,7 @@ def fetch_espn_player_baselines(team_ids, season_year):
     end_year = season_start + 1
 
     def fetch_player(item):
-        pid, name, team_abbr = item
+        pid, name, team_abbr, position = item
         url = f"https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{pid}/stats"
         try:
             try:
@@ -218,6 +228,7 @@ def fetch_espn_player_baselines(team_ids, season_year):
                 return None, f"{name} (ESPN ID {pid}): odrzucono nierealistyczne wartości: " + ", ".join(invalid)
             return ({
                 "PLAYER_ID": pid, "PLAYER_NAME": name, "TEAM_ABBREVIATION": team_abbr,
+                "POSITION": position, "POSITION_SOURCE": "ESPN CURRENT ROSTER",
                 "GP": stats.get("GP", 0), **stats
             }, None)
         except Exception as exc:
@@ -274,7 +285,8 @@ def reset_diagnostics():
         "team_data_errors": [], "team_context_meta": {}, "nba_timings": {}, "recent_errors": [],
         "source_errors": [], "player_count": 0, "team_id_count": 0,
         "tracking_meta": {"status": "NOT RUN", "matched_players": 0, "passing_players": 0, "rebounding_players": 0},
-        "matchup_meta": {},
+        "matchup_meta": {}, "position_defense_meta": {},
+        "position_defense_profile": pd.DataFrame(),
         "player_columns": [], "unresolved_teams": [],
     }
     for key, value in defaults.items():
@@ -282,7 +294,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.17 • Expanded Opponent Defense • PBP Stats Totals • Matchups • Tracking")
+st.caption("Build 3.18 • Position Defense • Expanded Opponent Defense • Matchups • Tracking")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -749,7 +761,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.17",
+    "Build: 3.18",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -796,6 +808,10 @@ _diag_lines = [
         + " | gracze z obrońcą: " + str((st.session_state.get("matchup_meta", {}) or {}).get("defender_players", 0)),
     "Synergy play-types: " + str((st.session_state.get("matchup_meta", {}) or {}).get("playtype", {}).get("status", "NOT RUN"))
         + " | PTS skorygowane: " + str((st.session_state.get("matchup_meta", {}) or {}).get("pts_adjusted", 0)),
+    "Obrona według pozycji: " + str((st.session_state.get("position_defense_meta", {}) or {}).get("status", "NOT RUN"))
+        + " | logi: " + str((st.session_state.get("position_defense_meta", {}) or {}).get("game_rows", 0))
+        + " | profile: " + str((st.session_state.get("position_defense_meta", {}) or {}).get("profile_rows", 0))
+        + " | próbki wystarczające: " + str((st.session_state.get("position_defense_meta", {}) or {}).get("covered_rows", 0)),
     "Status kontuzji: " + str(_diag_injury.get("status", "NO DATA")) + " | ESPN: " + str(_diag_injury.get("espn_status", "NO DATA")) + " | NBA Official: " + str(_diag_injury.get("official_status", "NO DATA")) + " | rekordy: " + str(_diag_injury.get("rows", 0)),
     "Rotacja historyczna: " + str(_diag_rotation.get("status", "NO DATA")) + " | team-games: " + str(_diag_rotation.get("team_games", 0)) + " | player-games: " + str(_diag_rotation.get("history_rows", 0)) + " | skorygowani: " + str(_diag_rotation.get("adjusted_players", 0)),
     "Czasówki źródeł: " + (str(_diag_timing) if _diag_timing else "NO DATA"),
@@ -1103,7 +1119,66 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
     else:
         st.divider()
         st.subheader("Zaawansowana analiza defensywy i matchupów")
-        st.caption("Pobiera historyczne bezpośrednie matchup-y obrońca–atakujący oraz Synergy PPP dla PnR ball-handler, PnR roll-man, transition, spot-up i isolation. To kontekst historyczny, nie gwarancja przypisania obrońcy na najbliższy mecz.")
+        st.caption("Analizy historyczne. Pozycja zawodnika pochodzi z aktualnego rosteru ESPN i nie jest rekonstrukcją jego pozycji w każdym dawnym meczu.")
+        position_meta = st.session_state.get("position_defense_meta", {}) or {}
+        if st.button("ANALIZUJ OBRONĘ WEDŁUG POZYCJI", use_container_width=True):
+            roster_for_positions = st.session_state.get("current_roster", pd.DataFrame())
+            try:
+                records = tuple(
+                    (str(row["PLAYER_ID"]), str(row["PLAYER_NAME"]), str(row["TEAM_ABBREVIATION"]))
+                    for _, row in roster_for_positions.drop_duplicates("PLAYER_ID").iterrows()
+                    if str(row.get("PLAYER_ID", "")).strip()
+                )
+                if fetch_espn_rotation_game_logs is None:
+                    raise RuntimeError("Adapter historycznych logów ESPN jest niedostępny.")
+                with st.spinner(f"Pobieram logi ESPN do analizy obrony pozycyjnej ({len(records)} zawodników)..."):
+                    position_logs, position_fetch_meta = fetch_espn_rotation_game_logs(
+                        records, season_for_date(game_date), max_workers=24, budget_seconds=45
+                    )
+                position_profile, position_profile_meta = build_position_defense_profile(
+                    position_logs, roster_for_positions, min_team_games=5, min_players=3
+                )
+                enriched_positions = attach_position_defense_context(
+                    st.session_state.get("projections", pd.DataFrame()),
+                    roster_for_positions, position_profile
+                )
+                st.session_state["projections"] = enriched_positions
+                st.session_state["position_defense_profile"] = position_profile
+                st.session_state["position_defense_meta"] = {
+                    **position_profile_meta, "fetch": position_fetch_meta,
+                    "game_rows": int(len(position_logs)),
+                }
+                st.rerun()
+            except Exception as exc:
+                st.session_state["position_defense_meta"] = {
+                    "status": "ERROR", "errors": [f"{type(exc).__name__}: {exc}"]
+                }
+        position_meta = st.session_state.get("position_defense_meta", {}) or {}
+        if position_meta:
+            p1, p2, p3, p4 = st.columns(4)
+            fetch_meta = position_meta.get("fetch", {})
+            p1.metric("Logi meczowe", position_meta.get("game_rows", 0))
+            p2.metric("Gracze z pozycją", position_meta.get("positioned_players", 0))
+            p3.metric("Profile matchupów", position_meta.get("profile_rows", 0))
+            p4.metric("Próbki wystarczające", position_meta.get("covered_rows", 0))
+            st.caption(
+                "Status: " + str(position_meta.get("status", "NO DATA"))
+                + " · logi: " + str(fetch_meta.get("received", 0)) + "/" + str(fetch_meta.get("requested", 0))
+                + " · timeout: " + str(fetch_meta.get("timed_out", 0))
+                + " · minimum: 5 team-games i 3 zawodników"
+            )
+            position_profile = st.session_state.get("position_defense_profile", pd.DataFrame())
+            if not position_profile.empty:
+                with st.expander("Defensywa przeciwnika według pozycji — statystyki dozwolone", expanded=True):
+                    shown = position_profile.sort_values(
+                        ["Opponent", "Position"], kind="stable"
+                    )
+                    st.dataframe(shown.round(3), use_container_width=True, hide_index=True)
+            if position_meta.get("errors") or fetch_meta.get("errors"):
+                with st.expander("Błędy analizy pozycyjnej"):
+                    for error in (position_meta.get("errors", []) + fetch_meta.get("errors", []))[:20]:
+                        st.write("• " + str(error))
+            st.info("W tej wersji dane pozycyjne są dołączane jako kontekst i nie zmieniają jeszcze projekcji. Wymagają walidacji na pełniejszej próbie przed użyciem jako korekta modelu.")
         matchup_meta = st.session_state.get("matchup_meta", {}) or {}
         matchup_disabled = matchup_meta.get("status") == "APPLIED"
         if st.button("ANALIZUJ MATCHUPY DEFENSYWNE", use_container_width=True,
