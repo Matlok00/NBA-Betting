@@ -278,7 +278,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.13 • Direct Defender Matchups • Synergy Play Types • Tracking Engine")
+st.caption("Build 3.14 • ESPN Team Context Parser • Direct Defender Matchups • Synergy Play Types • Tracking Engine")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -672,6 +672,7 @@ _diag_lines = [
     "Drużyny z danymi tempa: " + str(st.session_state.get("team_stats_count", 0)),
     "Drużyny z danymi obrony: " + str(st.session_state.get("opponent_stats_count", 0)),
     "ESPN Team Context: " + str((st.session_state.get("team_context_meta", {}) or {}).get("status", "NO DATA")) + " | pobrano: " + str((st.session_state.get("team_context_meta", {}) or {}).get("received", 0)) + "/" + str((st.session_state.get("team_context_meta", {}) or {}).get("requested", 0)) + " | timeout: " + str((st.session_state.get("team_context_meta", {}) or {}).get("timed_out", 0)),
+    "ESPN Team Context błędy/schema: " + str((st.session_state.get("team_context_meta", {}) or {}).get("errors", [])),
     "Metryki ESPN team: pace/defense = " + str((st.session_state.get("team_context_meta", {}) or {}).get("team_metrics", [])) + " / " + str((st.session_state.get("team_context_meta", {}) or {}).get("opponent_metrics", [])),
     "NBA Tracking: " + str((st.session_state.get("tracking_meta", {}) or {}).get("status", "NO DATA"))
         + " | dopasowani: " + str((st.session_state.get("tracking_meta", {}) or {}).get("matched_players", 0))
