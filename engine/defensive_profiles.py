@@ -195,7 +195,10 @@ def attach_archetype_defense_context(projections, roster, profile):
     result = result.merge(roles, on="Player ID", how="left", validate="many_to_one")
     factors = [f"{market} factor" for market in MARKET_MAP]
     keep = ["Opponent", "Archetype", "Team-games", "Player-games", "Players", "Status"] + factors
-    result = result.merge(profile[keep], on=["Opponent", "Archetype"], how="left",
+    use = profile[keep].rename(columns={
+        f"{market} factor": f"Archetype {market} factor" for market in MARKET_MAP
+    })
+    result = result.merge(use, on=["Opponent", "Archetype"], how="left",
                           validate="many_to_one")
     result = result.rename(columns={
         "Team-games": "Archetype defense team-games",
