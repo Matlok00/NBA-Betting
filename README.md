@@ -524,3 +524,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - The diagnostic report exposes the failed stage and retained roster count directly, so an empty-projection failure is no longer represented only by a generic exception line.
 - Added an end-to-end synthetic fault-injection test that forces an AssertionError in the main projection function and verifies the app remains usable, preserves the fetched roster count, and surfaces the correct stage and traceback.
 - This improves diagnosis and test coverage; it does not claim that the live provider failure has already been fixed.
+
+
+## Build 3.48 — End-to-end generation checkpoints
+- Added structured checkpoints after ESPN season-stat retrieval, roster validation, NBA Stats retrieval, recent-form merge, team-context normalization, injury reconciliation, rotation analysis, projection-input assembly, base projection creation, and availability mapping.
+- Each checkpoint records small counts rather than copying source data, allowing the diagnostic report to show the last completed stage and the exact input sizes at failure.
+- Extended the synthetic projection-failure test to verify that checkpoints stop at the injected failure and that the report exposes the pipeline trace.
+- Checkpoints are observability only; unavailable optional feeds remain non-fatal and are not replaced with fabricated values.
