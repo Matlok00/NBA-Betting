@@ -57,7 +57,7 @@ build_rolling_archetype_defense_profile = rolling_defense_module.build_rolling_a
 attach_rolling_archetype_defense_context = rolling_defense_module.attach_rolling_archetype_defense_context
 attach_defensive_trend_context = rolling_defense_module.attach_defensive_trend_context
 import engine.team_defense_profiles as team_defense_profiles_module
-if getattr(team_defense_profiles_module, "TEAM_DEFENSE_PROFILE_VERSION", 0) < 2:
+if getattr(team_defense_profiles_module, "TEAM_DEFENSE_PROFILE_VERSION", 0) < 3:
     importlib.reload(team_defense_profiles_module)
 build_team_defense_profile = team_defense_profiles_module.build_team_defense_profile
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
@@ -316,7 +316,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.28 • Defensive Trend Comparison")
+st.caption("Build 3.29 • Verified Defensive Denominators")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
