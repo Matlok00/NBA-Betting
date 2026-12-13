@@ -105,7 +105,8 @@ def _factor(value, lower, upper):
 
 def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                              opponent_by_team=None, opponent_stats=None,
-                             recent_stats_5=None, recent_stats_10=None,\n                             minute_adjustments=None):
+                             recent_stats_5=None, recent_stats_10=None,
+                             minute_adjustments=None):
     """Build per-player/per-market projections from season, L10/L5 and team context."""
     if player_stats is None or player_stats.empty:
         return pd.DataFrame()
@@ -115,7 +116,8 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                        else recent_stats if recent_stats is not None else pd.DataFrame())
     team_stats = team_stats if team_stats is not None else pd.DataFrame()
     opponent_stats = opponent_stats if opponent_stats is not None else pd.DataFrame()
-    opponents = opponent_by_team if isinstance(opponent_by_team, dict) else {}\n    minute_adjustments = minute_adjustments if isinstance(minute_adjustments, dict) else {}
+    opponents = opponent_by_team if isinstance(opponent_by_team, dict) else {}
+    minute_adjustments = minute_adjustments if isinstance(minute_adjustments, dict) else {}
 
     l5, l10 = _lookup(recent_stats_5, "PLAYER_ID"), _lookup(recent_stats_10, "PLAYER_ID")
     team_l = _lookup(team_stats, "TEAM_ABBREVIATION")
