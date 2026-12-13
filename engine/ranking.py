@@ -49,7 +49,12 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
         )
         matchup_strength = abs(matchup - 1.0) * 100.0 if matchup is not None and matchup_applied else 0.0
         pace_strength = abs(pace - 1.0) * 50.0 if pace is not None and pace_applied else 0.0
-        score = minute_score + quality_score + min(5.0, matchup_strength) + min(2.0, pace_strength)
+        tracking_weight = _number(row.get("Tracking blend weight %"), 0.0) or 0.0
+        tracking_games = int(_number(row.get("Tracking sample games"), 0.0) or 0)
+        tracking_status = str(row.get("Tracking status", "NO TRACKING DATA"))
+        tracking_score = min(1.0, max(0.0, tracking_weight / 50.0))
+        score = (minute_score + quality_score + min(5.0, matchup_strength)
+                 + min(2.0, pace_strength) + tracking_score)
         if matchup_applied and matchup is not None and matchup >= 1.01:
             direction = "OVER LEAN — MATCHUP"
         elif matchup_applied and matchup is not None and matchup <= 0.99:
@@ -67,6 +72,13 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
             reasons.append("pace unavailable")
         reasons.append(f"minutes confidence: {minute_text or 'NO DATA'}")
         reasons.append(f"projection quality: {quality_text or 'NO DATA'}")
+        if tracking_weight > 0:
+            reasons.append(
+                f"{tracking_status}; tracking sample {tracking_games} GP; "
+                f"tracking blend {tracking_weight:.1f}%"
+            )
+        else:
+            reasons.append(f"tracking: {tracking_status}")
         sd = _number(row.get("Estimated SD"))
         rows.append({
             "Player": str(row["Player"]), "Team": str(row["Team"]),
@@ -80,6 +92,9 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
             "Projection quality": quality_text or "NO DATA",
             "Matchup factor": matchup,
             "Pace factor": pace,
+            "Tracking status": tracking_status,
+            "Tracking sample games": tracking_games,
+            "Tracking blend weight %": tracking_weight,
             "Context score": round(score, 3),
             "Candidate status": "TEAM-LEVEL PROXY — NO BOOKMAKER LINE" if matchup_applied
                 else "LIMITED CONTEXT — NO BOOKMAKER LINE",
