@@ -198,3 +198,49 @@ def test_composite_markets_are_not_created_when_component_is_missing():
     assert "PRA" not in set(df["Market"])
     assert "PA" not in set(df["Market"])
     assert "PR" in set(df["Market"])
+
+
+
+def test_shot_decomposition_calculates_points_from_projected_makes():
+    df = build_player_projections(
+        espn_players(), recent_stats_10=nba_recent(), recent_stats_5=nba_recent(),
+        opponent_by_team={"LAL": "DEN"}
+    )
+    row = pts_row(df)
+    expected = 2 * row["Projected 2PM"] + 3 * row["Projected 3PM"] + row["Projected FTM"]
+    assert row["Shot model status"] == "APPLIED — SHOT OPPORTUNITY DECOMPOSITION"
+    assert abs(row["Baseline"] - expected) < 0.02
+    assert row["Projected FGA"] == round(row["Projected 2PA"] + row["Projected 3PA"], 1)
+    assert row["Projected FTA"] > 0
+    assert row["2P%"] != "NO DATA" and row["3P%"] != "NO DATA" and row["FT%"] != "NO DATA"
+
+
+def test_shot_decomposition_falls_back_when_required_attempts_are_missing():
+    players = espn_players().copy()
+    players["FTA"] = pd.NA
+    players["FTM"] = pd.NA
+    df = build_player_projections(players, opponent_by_team={"LAL": "DEN"})
+    row = pts_row(df)
+    assert row["Shot model status"] == "INCOMPLETE — PER-MINUTE FALLBACK"
+    assert row["Projection"] > 0
+    assert row["Projected FGA"] == "NO DATA"
+    assert row["Points from shots"] == "NO DATA"
+
+
+def test_shot_decomposition_rejects_impossible_made_attempted_inputs():
+    players = espn_players().copy()
+    players["FG3M"] = 8.0
+    players["FG3A"] = 5.5
+    df = build_player_projections(players, opponent_by_team={"LAL": "DEN"})
+    row = pts_row(df)
+    assert row["Shot model status"] == "INCONSISTENT — PER-MINUTE FALLBACK"
+    assert row["Projection"] > 0
+
+
+def test_fga_and_three_point_makes_use_same_shot_model_when_available():
+    df = build_player_projections(espn_players(), opponent_by_team={"LAL": "DEN"})
+    rows = {r["Market"]: r for _, r in df.iterrows()}
+    assert rows["FGA"]["Shot model status"] == "APPLIED — SHOT OPPORTUNITY DECOMPOSITION"
+    assert rows["3PM"]["Shot model status"] == "APPLIED — SHOT OPPORTUNITY DECOMPOSITION"
+    assert abs(rows["FGA"]["Baseline"] - rows["PTS"]["Projected FGA"]) < 0.02
+    assert abs(rows["3PM"]["Baseline"] - rows["PTS"]["Projected 3PM"]) < 0.02
