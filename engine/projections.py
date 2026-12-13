@@ -267,7 +267,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
             projection = max(0.0, base * pace_factor * matchup_factor)
             # Volatility is a conservative market-level proxy until actual player game logs
             # are available. Never expose it as a calibrated probability.
-            cv = {"PTS": 0.28, "REB": 0.34, "AST": 0.40, "3PM": 0.58}[market]
+            cv = {"PTS": 0.28, "REB": 0.34, "AST": 0.40, "3PM": 0.58, "FGA": 0.24, "STL": 0.75, "BLK": 0.85}[market]
             estimated_sd = max(0.8, projection * cv)
             fair_line = round(projection * 2.0) / 2.0
             recent_change = ((recent_rate / season_rate) - 1.0) if recent_rate is not None and season_rate else None
