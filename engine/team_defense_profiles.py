@@ -9,7 +9,7 @@ import pandas as pd
 
 from .teams import canonical_team_abbr
 
-TEAM_DEFENSE_PROFILE_VERSION = 2
+TEAM_DEFENSE_PROFILE_VERSION = 3
 MIN_GAMES = 10
 FULL_SAMPLE_GAMES = 30
 MAX_RAW_FACTOR_DEVIATION = 0.25
@@ -62,19 +62,45 @@ def build_team_defense_profile(opponent_totals, team_stats=None):
         }
 
     frame = opponent_totals.copy()
-    if "TEAM_ABBREVIATION" not in frame.columns or "OPPONENT_STATS_GAMES_PLAYED" not in frame.columns:
+    required = {"TEAM_ABBREVIATION", "OPPONENT_STATS_GAMES_PLAYED", "OPPONENT_STATS_DENOMINATOR"}
+    if not required.issubset(frame.columns):
+        missing = sorted(required - set(frame.columns))
         return pd.DataFrame(columns=columns), {
             "status": "SCHEMA MISMATCH", "teams": 0, "profile_rows": 0,
-            "covered_markets": [], "errors": ["Missing team key or provider GamesPlayed; no sample claims allowed."],
+            "covered_markets": [],
+            "errors": ["Missing required provider fields: " + ", ".join(missing)
+                       + "; denominator/sample claims are not trusted."],
             "time_scope": "CURRENT SEASON SNAPSHOT — NOT HISTORICAL AS-OF",
         }
     frame["TEAM_ABBREVIATION"] = frame["TEAM_ABBREVIATION"].map(canonical_team_abbr)
     frame["OPPONENT_STATS_GAMES_PLAYED"] = pd.to_numeric(
         frame["OPPONENT_STATS_GAMES_PLAYED"], errors="coerce"
     )
-    frame = frame.dropna(subset=["TEAM_ABBREVIATION"]).drop_duplicates(
-        "TEAM_ABBREVIATION", keep="last"
-    )
+    frame = frame.dropna(subset=["TEAM_ABBREVIATION"]).copy()
+
+    # Identical duplicate records are harmless; conflicting team rows are excluded.
+    conflict_fields = ["OPPONENT_STATS_GAMES_PLAYED", "OPP_PACE"] + list(MARKETS.values())
+    conflict_fields = [col for col in conflict_fields if col in frame.columns]
+    conflicting_duplicates = []
+    deduplicated = []
+    for team, group in frame.groupby("TEAM_ABBREVIATION", sort=False):
+        if len(group) > 1:
+            comparable = group[conflict_fields].apply(
+                lambda series: pd.to_numeric(series, errors="coerce")
+            )
+            if len(comparable.drop_duplicates()) > 1:
+                conflicting_duplicates.append(team)
+                continue
+        deduplicated.append(group.iloc[0])
+    frame = pd.DataFrame(deduplicated, columns=frame.columns)
+
+    accepted_denominators = {"GamesPlayed", "OffPoss × verified PACE"}
+    frame["OPPONENT_STATS_DENOMINATOR"] = frame["OPPONENT_STATS_DENOMINATOR"].astype(str).str.strip()
+    invalid_denominator_teams = sorted(frame.loc[
+        ~frame["OPPONENT_STATS_DENOMINATOR"].isin(accepted_denominators),
+        "TEAM_ABBREVIATION"
+    ].astype(str).unique().tolist())
+    frame = frame[frame["OPPONENT_STATS_DENOMINATOR"].isin(accepted_denominators)].copy()
     pace_map = {}
     if isinstance(team_stats, pd.DataFrame) and not team_stats.empty:
         for _, row in team_stats.iterrows():
@@ -112,7 +138,10 @@ def build_team_defense_profile(opponent_totals, team_stats=None):
     if base.empty:
         return pd.DataFrame(columns=columns), {
             "status": "NO QUALIFIED SAMPLE", "teams": 0, "profile_rows": 0,
-            "covered_markets": [], "errors": ["No market has valid per-game totals, pace and at least 10 provider GamesPlayed."],
+            "covered_markets": [],
+            "errors": ["No market has valid per-game totals, verified denominator, pace and at least 10 provider GamesPlayed."],
+            "conflicting_duplicate_teams": conflicting_duplicates,
+            "invalid_denominator_teams": invalid_denominator_teams,
             "time_scope": "CURRENT SEASON SNAPSHOT — NOT HISTORICAL AS-OF",
         }
     league = base.groupby("Market")["Pace-normalized allowed"].mean().to_dict()
@@ -160,6 +189,8 @@ def build_team_defense_profile(opponent_totals, team_stats=None):
         "league_pace": round(league_pace, 2) if league_pace else None,
         "min_games": MIN_GAMES,
         "errors": [],
+        "conflicting_duplicate_teams": conflicting_duplicates,
+        "invalid_denominator_teams": invalid_denominator_teams,
         "time_scope": "CURRENT SEASON SNAPSHOT — NOT HISTORICAL AS-OF",
         "projection_adjustment": False,
         "backtest_eligible": False,
