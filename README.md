@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 2.7
+# NBA EDGE ENGINE — Build 2.8
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -102,3 +102,11 @@ Use decimal odds. Side must be OVER or UNDER. Projection and StdDev must be gene
 
 
 Build 2.7: projekcje rynku bez sezonowej bazy są jawnie oznaczane jako `RECENT ONLY — NO SEASON BASELINE`, a wpływ ostatnich meczów jest raportowany jako 100%, nie jako pozorny blend sezonu i formy.
+
+## Build 2.8 — separated health gate and recommendation readiness
+- `NO DATA` from an unavailable injury feed now fails the health eligibility gate; it can no longer be silently treated as eligible.
+- `Eligible` means only that the health-status filter passed. It is not a recommendation decision.
+- Each projection gets a quality tier: recent-only, missing pace/matchup context, or contextual (tracking still unavailable).
+- Each player/market gets a recommendation status. Unlisted injury status, incomplete model context, or OUT teammates whose minutes are not redistributed keep the row at `SHORTLIST ONLY`.
+- `READY FOR BOOKMAKER LINE CHECK` is not a bet recommendation; actual sportsbook line, odds, and independent availability confirmation are still required.
+- UI wording now makes clear that high projections are shortlist candidates, not picks.
