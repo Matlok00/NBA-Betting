@@ -40,7 +40,7 @@ from engine.model import calculate_edges
 from engine.backtest import walk_forward_backtest, apply_empirical_volatility
 from engine.probability_validation import evaluate_probability_reliability
 import engine.market_history as market_history_module
-if getattr(market_history_module, "MARKET_HISTORY_VERSION", 0) < 3:
+if getattr(market_history_module, "MARKET_HISTORY_VERSION", 0) < 4:
     importlib.reload(market_history_module)
 evaluate_historical_line_reliability = market_history_module.evaluate_historical_line_reliability
 from engine.line_state import line_input_signature
@@ -330,7 +330,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.39 • Chronological Probability Calibration Research")
+st.caption("Build 3.40 • Robust Chronological Calibration Gates")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
