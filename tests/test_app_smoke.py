@@ -219,3 +219,8 @@ def test_walk_forward_backtest_is_available_in_app(patched):
     assert {"PTS", "REB", "AST", "PRA", "PR", "PA"}.issubset(
         set(at.session_state["backtest_metrics"]["Market"])
     )
+    assert at.session_state["backtest_meta"]["volatility_updated"] > 0
+    current_pra = at.session_state["projections"]
+    current_pra = current_pra[current_pra["Market"] == "PRA"]
+    assert current_pra["Estimated SD"].notna().any()
+    assert current_pra["Volatility status"].astype(str).str.contains("HISTORICAL GAME-LOG SD").any()
