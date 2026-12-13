@@ -13,10 +13,10 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.6)"}
 
 # Keys are deliberately conservative: only labels with an unambiguous meaning map.
 _TEAM_ALIASES = {
-    "pace": "PACE",
+    "pace": "PACE", "pacefactor": "PACE", "paceper48": "PACE",
     "offrating": "OFF_RATING",
     "offensiverating": "OFF_RATING",
-    "defrating": "DEF_RATING",
+    "defrating": "DEF_RATING", "defensiveefficiency": "DEF_RATING", "defensiverating": "DEF_RATING",
     "defensiverating": "DEF_RATING",
     "netrating": "NET_RATING",
 }
@@ -52,7 +52,7 @@ def parse_espn_team_context(payload, team_abbr):
     opponent = {"TEAM_ABBREVIATION": str(team_abbr).upper()}
     seen = set()
     for item in _walk_stats(payload):
-        labels = [item.get(k) for k in ("name", "abbreviation", "displayName")]
+        labels = [item.get(k) for k in ("name", "abbreviation", "displayName", "display_name", "shortDisplayName", "short_display_name")]
         target = None
         for label in labels:
             key = _key(label)
@@ -66,6 +66,12 @@ def parse_espn_team_context(payload, team_abbr):
             continue
         # Do not use season totals. ESPN's perGameValue is the accepted field.
         raw = item.get("perGameValue")
+        if raw is None:
+            raw = item.get("per_game_value")
+        if raw is None:
+            raw = item.get("perGameDisplayValue")
+        if raw is None:
+            raw = item.get("per_game_display_value")
         if raw is None:
             raw = item.get("average")
         try:
@@ -99,6 +105,15 @@ def fetch_espn_team_context(team_records, max_workers=8, budget_seconds=12):
         response.raise_for_status()
         payload = response.json()
         team, opponent = parse_espn_team_context(payload, abbr)
+        # ESPN has changed its statistics response shape more than once. Keep a
+        # compact list of observed stat labels so a successful but unrecognised
+        # payload is diagnosable rather than silently reported as a timeout.
+        labels = sorted({str(item.get(k)) for item in _walk_stats(payload)
+                         for k in ("name", "abbreviation", "displayName", "display_name")
+                         if item.get(k) is not None})
+        if len(team) == 1 and len(opponent) == 1:
+            raise ValueError("ESPN returned HTTP 200 but no recognised per-game team metrics; labels="
+                             + ", ".join(labels[:30]))
         return team, opponent
 
     rows_team, rows_opp, errors = [], [], []
