@@ -113,3 +113,4 @@ def test_market_without_season_baseline_is_marked_recent_only():
     assert row["Recent form weight %"] == 100.0
     assert "RECENT ONLY — NO SEASON BASELINE" in row["Data status"]
     assert row["Projection"] > 0
+    assert row["Projection quality"] == "LIMITED — RECENT ONLY"
