@@ -478,3 +478,11 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - The status is always research-only / not deployable. A single split does not establish a stable betting edge, and no live pick is unlocked by this diagnostic.
 - Tests verify chronology and prove that changing holdout outcomes cannot change training-fitted Platt parameters.
 - Additional anti-concentration gate: training must span at least 20 distinct game dates and the holdout at least 10 later dates, not merely meet row counts.
+
+
+## Build 3.41 — row-level bookmaker line validation
+- Bulk line comparison no longer silently drops selected OVER/UNDER rows when the line, odds or SD is missing or malformed.
+- Every submitted row is retained. Valid rows receive probabilities/EV; invalid rows receive an explicit `Calculation status` and no calculated probability or EV.
+- Unsupported markets, invalid sides, non-positive SD, odds at or below 1.00, negative lines/projections and missing/non-finite numeric inputs fail closed at row level.
+- The Streamlit comparison table displays the calculation status so incomplete candidates are visible and cannot be mistaken for evaluated rows.
+- Offline regression tests cover mixed valid/invalid bulk input and explicit error reasons. This is a data-integrity improvement, not a change to model accuracy or betting eligibility.
