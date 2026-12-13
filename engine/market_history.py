@@ -76,6 +76,73 @@ def validate_historical_lines(lines):
     }
 
 
+def _binary_probability_metrics(probabilities, outcomes, bins=10):
+    p = np.clip(np.asarray(probabilities, dtype=float), 1e-6, 1 - 1e-6)
+    y = np.asarray(outcomes, dtype=float)
+    if len(p) == 0 or len(p) != len(y):
+        return {"brier": math.nan, "log_loss": math.nan, "ece": math.nan}
+    edges = np.linspace(0.0, 1.0, int(max(2, bins)) + 1)
+    ece = 0.0
+    for i in range(len(edges) - 1):
+        mask = (p >= edges[i]) & (p <= edges[i + 1] if i == len(edges) - 2 else p < edges[i + 1])
+        if mask.any():
+            ece += float(mask.mean()) * abs(float(p[mask].mean()) - float(y[mask].mean()))
+    return {"brier": float(np.mean((p-y)**2)), "log_loss": float(-np.mean(y*np.log(p)+(1-y)*np.log(1-p))), "ece": float(ece)}
+
+
+def _fit_platt_scaling(probabilities, outcomes, max_iter=100):
+    p = np.clip(np.asarray(probabilities, dtype=float), 1e-5, 1 - 1e-5)
+    y = np.asarray(outcomes, dtype=float)
+    if len(p) < 2 or len(np.unique(y)) < 2:
+        return None
+    x = np.log(p / (1.0-p))
+    intercept, slope = 0.0, 1.0
+    for _ in range(int(max_iter)):
+        z = np.clip(intercept + slope*x, -30, 30)
+        q = 1.0 / (1.0 + np.exp(-z))
+        w = np.maximum(q*(1.0-q), 1e-8)
+        g0, g1 = float(np.sum(q-y)), float(np.sum((q-y)*x))
+        h00, h01, h11 = float(np.sum(w)), float(np.sum(w*x)), float(np.sum(w*x*x))
+        determinant = h00*h11-h01*h01
+        if not math.isfinite(determinant) or determinant <= 1e-12:
+            return None
+        step0 = (h11*g0-h01*g1)/determinant
+        step1 = (h00*g1-h01*g0)/determinant
+        next_intercept, next_slope = intercept-step0, slope-step1
+        if not math.isfinite(next_intercept+next_slope):
+            return None
+        if abs(next_intercept-intercept)+abs(next_slope-slope) < 1e-7:
+            intercept, slope = next_intercept, next_slope
+            break
+        intercept, slope = next_intercept, next_slope
+    return {"intercept": float(intercept), "slope": float(slope)}
+
+
+def _chronological_calibration_holdout(group, bins=10, min_train=200, min_test=100):
+    decisive = group.dropna(subset=["Observed OVER", "GAME_DATE"]).copy()
+    dates = sorted(decisive["GAME_DATE"].astype(str).unique())
+    if len(dates) < 2:
+        return {"Calibration train N": len(decisive), "Calibration holdout N": 0, "Calibration holdout status": "INSUFFICIENT DISTINCT DATES"}
+    split = max(1, min(len(dates)-1, int(math.floor(len(dates)*0.60))))
+    train_dates, test_dates = set(dates[:split]), set(dates[split:])
+    train = decisive[decisive["GAME_DATE"].astype(str).isin(train_dates)]
+    test = decisive[decisive["GAME_DATE"].astype(str).isin(test_dates)]
+    base = {"Calibration train N": int(len(train)), "Calibration holdout N": int(len(test)), "Calibration train last date": max(train_dates), "Calibration holdout first date": min(test_dates)}
+    if len(train) < min_train or len(test) < min_test:
+        return {**base, "Calibration holdout status": f"INSUFFICIENT CHRONOLOGICAL SAMPLE — TRAIN {len(train)}/{min_train}; HOLDOUT {len(test)}/{min_test}"}
+    fitted = _fit_platt_scaling(train["Predicted OVER probability"], train["Observed OVER"])
+    if fitted is None:
+        return {**base, "Calibration holdout status": "CALIBRATION FIT FAILED — BOTH OUTCOMES REQUIRED"}
+    p = np.clip(test["Predicted OVER probability"].to_numpy(dtype=float), 1e-5, 1-1e-5)
+    y = test["Observed OVER"].to_numpy(dtype=float)
+    x = np.log(p/(1-p))
+    calibrated = 1.0/(1.0+np.exp(-np.clip(fitted["intercept"]+fitted["slope"]*x, -30, 30)))
+    raw = _binary_probability_metrics(p, y, bins)
+    cal = _binary_probability_metrics(calibrated, y, bins)
+    improvement = (raw["brier"]-cal["brier"])/raw["brier"]*100 if raw["brier"] > 0 else math.nan
+    improved = math.isfinite(improvement) and improvement > 0 and cal["ece"] <= raw["ece"]+0.01
+    return {**base, "Platt intercept (train only)": fitted["intercept"], "Platt slope (train only)": fitted["slope"], "Holdout raw Brier": raw["brier"], "Holdout calibrated Brier": cal["brier"], "Holdout Brier improvement %": improvement, "Holdout raw log loss": raw["log_loss"], "Holdout calibrated log loss": cal["log_loss"], "Holdout raw ECE": raw["ece"], "Holdout calibrated ECE": cal["ece"], "Calibration holdout status": "HOLDOUT IMPROVEMENT — RESEARCH ONLY; NOT DEPLOYABLE" if improved else "NO VERIFIED HOLDOUT IMPROVEMENT — NOT DEPLOYABLE"}
+
 def evaluate_historical_line_reliability(forecasts, lines, min_forecasts=100, bins=10):
     """Evaluate forecast probabilities at actual archived pregame sportsbook lines.
 
@@ -172,8 +239,10 @@ def evaluate_historical_line_reliability(forecasts, lines, min_forecasts=100, bi
             brier = log_loss = ece = math.nan
             nonempty = 0
         n = len(decisive)
+        holdout = _chronological_calibration_holdout(group, bins=bins)
         metrics.append({
             "Market": market, "Bookmaker": bookmaker,
+            **holdout,
             "Matched quotes": int(len(group)), "Decisive outcomes": int(n),
             "Pushes": int(group["Observed OVER"].isna().sum()),
             "Brier score": brier, "Log loss": log_loss,
