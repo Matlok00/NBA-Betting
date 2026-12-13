@@ -178,7 +178,8 @@ def test_readiness_requires_high_confidence_minutes_and_confirmed_availability()
         "Minutes confidence": "HIGH — SEASON + L10",
     }
     ready = apply_availability(pd.DataFrame([base]), injuries, feed_ok=True).iloc[0]
-    assert ready["Recommendation status"] == "READY FOR BOOKMAKER LINE CHECK — PARTIALLY VERIFIED"
+    assert ready["Recommendation status"].startswith("SHORTLIST ONLY")
+    assert "SINGLE-SOURCE AVAILABILITY" in ready["Recommendation status"]
     base["Minutes confidence"] = "MEDIUM — PARTIAL SAMPLE"
     limited = apply_availability(pd.DataFrame([base]), injuries, feed_ok=True).iloc[0]
     assert "MINUTES CONFIDENCE NOT HIGH" in limited["Recommendation status"]
