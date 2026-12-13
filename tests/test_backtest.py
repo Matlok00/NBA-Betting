@@ -1,6 +1,8 @@
 import pandas as pd
+import pytest
 
 from engine.backtest import walk_forward_backtest
+from engine.projections import build_player_projections
 
 
 def sample_logs(n=14):
@@ -126,3 +128,46 @@ def test_empirical_volatility_keeps_proxy_when_sample_is_too_small():
     assert result.loc[0, "Estimated SD"] == 6.5
     assert result.loc[0, "Volatility status"] == "PROXY"
     assert meta["updated"] == 0
+
+
+
+def test_walk_forward_replays_live_minutes_rate_and_shot_projection_core():
+    logs = sample_logs(13)
+    logs["FGM"] = [7 + (i % 2) for i in range(len(logs))]
+    logs["FG3A"] = [5 + (i % 2) for i in range(len(logs))]
+    logs["FTA"] = [4 + (i % 2) for i in range(len(logs))]
+    logs["FTM"] = [2 + (i % 2) for i in range(len(logs))]
+    history = logs.iloc[:-1].copy()
+    forecasts, _ = walk_forward_backtest(logs, min_history=5, window=10)
+    target_date = pd.Timestamp("2026-11-13T00:00:00Z")
+    replay = forecasts[forecasts["GAME_DATE"] == target_date]
+    season = history.select_dtypes(include=["number"]).mean().to_dict()
+    season.update({
+        "PLAYER_ID": "p1", "PLAYER_NAME": "Player One",
+        "TEAM_ABBREVIATION": "BOS", "GP": len(history),
+    })
+    recent10 = history.tail(10).select_dtypes(include=["number"]).mean().to_dict()
+    recent10.update({"PLAYER_ID": "p1", "PLAYER_NAME": "Player One",
+                     "TEAM_ABBREVIATION": "BOS", "GP": 10})
+    recent5 = history.tail(5).select_dtypes(include=["number"]).mean().to_dict()
+    recent5.update({"PLAYER_ID": "p1", "PLAYER_NAME": "Player One",
+                    "TEAM_ABBREVIATION": "BOS", "GP": 5})
+    live_core = build_player_projections(
+        pd.DataFrame([season]), recent_stats_10=pd.DataFrame([recent10]),
+        recent_stats_5=pd.DataFrame([recent5]), opponent_by_team={"BOS": "NYK"}
+    )
+    for market in ("PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK", "PRA", "PR", "PA"):
+        expected = live_core[live_core["Market"] == market]["Projection"].iloc[0]
+        actual = replay[replay["Market"] == market]["Projection"].iloc[0]
+        assert actual == pytest.approx(expected, abs=0.02), market
+
+
+def test_walk_forward_removes_duplicate_player_event_rows():
+    logs = sample_logs(13)
+    duplicate = logs.iloc[[5]].copy()
+    duplicate["PTS"] = 9999
+    combined = pd.concat([logs, duplicate], ignore_index=True)
+    forecasts, metrics = walk_forward_backtest(combined, min_history=5)
+    assert metrics["Duplicate input rows removed"].eq(2).all()
+    early = forecasts[forecasts["GAME_DATE"] < pd.Timestamp("2026-11-13T00:00:00Z")]
+    assert early["Actual"].max() < 100
