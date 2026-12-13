@@ -470,6 +470,7 @@ if games:
                             ) if not tracking_stats.empty and "REB_CHANCES" in tracking_stats else 0,
                             "errors": list(tracking_raw.attrs.get("source_errors", {}).items())
                                 if isinstance(tracking_raw, pd.DataFrame) else [],
+                            "budget_error": str(nba_errors.get("TRACK", "")),
                         }
                         st.session_state.tracking_meta = tracking_meta
 
@@ -658,6 +659,8 @@ _diag_lines = [
         + " | dopasowani: " + str((st.session_state.get("tracking_meta", {}) or {}).get("matched_players", 0))
         + " | potential AST: " + str((st.session_state.get("tracking_meta", {}) or {}).get("passing_players", 0))
         + " | rebound chances: " + str((st.session_state.get("tracking_meta", {}) or {}).get("rebounding_players", 0)),
+    "NBA Tracking błędy: " + str((st.session_state.get("tracking_meta", {}) or {}).get("errors", []))
+        + " | budżet: " + str((st.session_state.get("tracking_meta", {}) or {}).get("budget_error", "NONE")),
     "Status kontuzji: " + str(_diag_injury.get("status", "NO DATA")) + " | ESPN: " + str(_diag_injury.get("espn_status", "NO DATA")) + " | NBA Official: " + str(_diag_injury.get("official_status", "NO DATA")) + " | rekordy: " + str(_diag_injury.get("rows", 0)),
     "Rotacja historyczna: " + str(_diag_rotation.get("status", "NO DATA")) + " | team-games: " + str(_diag_rotation.get("team_games", 0)) + " | player-games: " + str(_diag_rotation.get("history_rows", 0)) + " | skorygowani: " + str(_diag_rotation.get("adjusted_players", 0)),
     "Czasówki źródeł: " + (str(_diag_timing) if _diag_timing else "NO DATA"),
