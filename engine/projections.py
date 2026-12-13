@@ -8,7 +8,7 @@ import pandas as pd
 
 from .minutes import project_minutes
 
-PROJECTION_API_VERSION = 12
+PROJECTION_API_VERSION = 13
 
 MARKETS = ["PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK", "PRA", "PR", "PA"]
 MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M", "FGA": "FGA", "STL": "STL", "BLK": "BLK"}
@@ -145,6 +145,50 @@ def _shot_opportunity_projection(season_row, row10, row5, min_season, min10,
     return projected
 
 
+def _tracking_opportunity_projection(tracking_row, market, projected_minutes):
+    """Project AST/REB from observed player tracking opportunities when sample is usable."""
+    if tracking_row is None or projected_minutes is None:
+        return {"status": "NO TRACKING DATA"}
+    if market == "AST":
+        opportunities = num(tracking_row, "POTENTIAL_AST")
+        actual = num(tracking_row, "AST")
+        minutes = num(tracking_row, "TRACKING_MIN_PASSING") or num(tracking_row, "MIN")
+        games = num(tracking_row, "TRACKING_GP_PASSING") or num(tracking_row, "GP")
+        label = "POTENTIAL ASSISTS"
+    elif market == "REB":
+        opportunities = num(tracking_row, "REB_CHANCES")
+        actual = num(tracking_row, "REB")
+        minutes = num(tracking_row, "TRACKING_MIN_REBOUNDING") or num(tracking_row, "TRACKING_MIN")
+        games = num(tracking_row, "TRACKING_GP_REBOUNDING") or num(tracking_row, "TRACKING_GP")
+        if minutes is None:
+            minutes = num(tracking_row, "MIN")
+        if games is None:
+            games = num(tracking_row, "GP")
+        label = "REBOUND CHANCES"
+    else:
+        return {"status": "NOT APPLICABLE"}
+    if (opportunities is None or actual is None or minutes is None
+            or games is None or minutes <= 0 or games < 10
+            or opportunities <= 0 or actual < 0 or actual > opportunities * 1.05):
+        return {"status": f"INSUFFICIENT / INVALID {label}"}
+    conversion = actual / opportunities
+    if not (0.0 <= conversion <= 1.0):
+        return {"status": f"INVALID {label} CONVERSION"}
+    opportunity_rate = opportunities / minutes
+    projected_opportunities = opportunity_rate * projected_minutes
+    opportunity_projection = projected_opportunities * conversion
+    blend_weight = min(0.50, 0.65 * games / (games + 10.0))
+    return {
+        "status": f"APPLIED — {label}",
+        "sample_games": int(games),
+        "opportunities_per_game": opportunities,
+        "projected_opportunities": projected_opportunities,
+        "conversion_pct": conversion * 100.0,
+        "opportunity_projection": opportunity_projection,
+        "blend_weight": blend_weight,
+    }
+
+
 def _factor(value, lower, upper):
     if value is None or not math.isfinite(value):
         return 1.0
@@ -154,7 +198,7 @@ def _factor(value, lower, upper):
 def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                              opponent_by_team=None, opponent_stats=None,
                              recent_stats_5=None, recent_stats_10=None,
-                             minute_adjustments=None):
+                             minute_adjustments=None, tracking_stats=None):
     """Build per-player/per-market projections from season, L10/L5 and team context."""
     if player_stats is None or player_stats.empty:
         return pd.DataFrame()
@@ -166,6 +210,8 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
     opponent_stats = opponent_stats if opponent_stats is not None else pd.DataFrame()
     opponents = opponent_by_team if isinstance(opponent_by_team, dict) else {}
     minute_adjustments = minute_adjustments if isinstance(minute_adjustments, dict) else {}
+    tracking_stats = tracking_stats if tracking_stats is not None else pd.DataFrame()
+    tracking_l = _lookup(tracking_stats, "PLAYER_ID")
 
     l5, l10 = _lookup(recent_stats_5, "PLAYER_ID"), _lookup(recent_stats_10, "PLAYER_ID")
     team_l = _lookup(team_stats, "TEAM_ABBREVIATION")
@@ -207,6 +253,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
             continue
 
         row5, row10 = l5.get(pid), l10.get(pid)
+        tracking_row = tracking_l.get(pid)
         season_min = num(player, "MIN")
         min10, min5 = num(row10, "MIN"), num(row5, "MIN")
         gp10, gp5 = num(row10, "GP"), num(row5, "GP")
@@ -312,8 +359,44 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 matchup_status = "APPLIED"
 
             projection = max(0.0, base * pace_factor * matchup_factor)
-            # Volatility is a conservative market-level proxy until actual player game logs
-            # are available. Never expose it as a calibrated probability.
+            opportunity_info = {
+                "Tracking status": "NO TRACKING DATA",
+                "Tracking sample games": 0,
+                "Potential assists per game": pd.NA,
+                "Projected potential assists": pd.NA,
+                "Potential assist conversion %": pd.NA,
+                "Rebound chances per game": pd.NA,
+                "Projected rebound chances": pd.NA,
+                "Rebound chance conversion %": pd.NA,
+                "Tracking blend weight %": 0.0,
+            }
+            if market in ("AST", "REB"):
+                opportunity = _tracking_opportunity_projection(
+                    tracking_row, market, minutes
+                )
+                opportunity_info["Tracking status"] = opportunity.get("status", "NO TRACKING DATA")
+                opportunity_info["Tracking sample games"] = opportunity.get("sample_games", 0)
+                if market == "AST" and opportunity.get("status") == "APPLIED — POTENTIAL ASSISTS":
+                    projected_opportunity = opportunity["opportunity_projection"] * pace_factor * matchup_factor
+                    weight = opportunity["blend_weight"]
+                    projection = projection * (1.0 - weight) + projected_opportunity * weight
+                    opportunity_info.update({
+                        "Potential assists per game": round(opportunity["opportunities_per_game"], 2),
+                        "Projected potential assists": round(opportunity["projected_opportunities"] * pace_factor, 2),
+                        "Potential assist conversion %": round(opportunity["conversion_pct"], 1),
+                        "Tracking blend weight %": round(weight * 100, 1),
+                    })
+                elif market == "REB" and opportunity.get("status") == "APPLIED — REBOUND CHANCES":
+                    projected_opportunity = opportunity["opportunity_projection"] * pace_factor * matchup_factor
+                    weight = opportunity["blend_weight"]
+                    projection = projection * (1.0 - weight) + projected_opportunity * weight
+                    opportunity_info.update({
+                        "Rebound chances per game": round(opportunity["opportunities_per_game"], 2),
+                        "Projected rebound chances": round(opportunity["projected_opportunities"] * pace_factor, 2),
+                        "Rebound chance conversion %": round(opportunity["conversion_pct"], 1),
+                        "Tracking blend weight %": round(weight * 100, 1),
+                    })
+            # Volatility remains empirical/proxy-based and is not a calibrated probability.
             cv = {"PTS": 0.28, "REB": 0.34, "AST": 0.40, "3PM": 0.58, "FGA": 0.24, "STL": 0.75, "BLK": 0.85}[market]
             estimated_sd = max(0.8, projection * cv)
             fair_line = round(projection * 2.0) / 2.0
@@ -331,7 +414,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
             data_status.append(form_status)
             data_status.append("PACE APPLIED" if pace_factor != 1.0 else "PACE NEUTRAL/NO DATA")
             data_status.append("MATCHUP APPLIED" if matchup_status == "APPLIED" else "MATCHUP NO DATA")
-            data_status.append("TRACKING NO DATA")
+            data_status.append("TRACKING APPLIED" if opportunity_info["Tracking blend weight %"] > 0 else "TRACKING NO DATA")
 
             pace_status = output_context["Pace status"]
             recent_sample = max(gp10 or 0, gp5 or 0)
@@ -348,6 +431,8 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 projection_quality = "PARTIAL — SMALL RECENT SAMPLE"
             elif pace_status == "NO DATA" or matchup_status != "APPLIED":
                 projection_quality = "PARTIAL — PACE/MATCHUP DATA MISSING"
+            elif opportunity_info["Tracking blend weight %"] > 0:
+                projection_quality = "CONTEXTUAL — PLAYER TRACKING APPLIED"
             else:
                 projection_quality = "CONTEXTUAL — TRACKING NOT AVAILABLE"
 
@@ -362,6 +447,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Recent sample games": int(recent_sample),
                 "Baseline": round(base, 2),
                 **shot_info,
+                **opportunity_info,
                 "Opponent allowed avg": round(allowed, 2) if allowed is not None else "NO DATA",
                 "Opponent pace-normalized allowed": round(normalized_allowed, 2) if normalized_allowed is not None else "NO DATA",
                 "League allowed avg": round(league_avg, 2) if league_avg is not None else "NO DATA",
@@ -375,6 +461,8 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Projection quality": projection_quality,
                 "Model note": ("Minutes-first projection with season-shrunk L10/L5 rates, pace and pace-normalised opponent allowance. "
                                "PTS/3PM/FGA use a complete, consistency-checked shot-opportunity decomposition when available; otherwise they fall back to per-minute rates. "
+                               "AST/REB incorporate player potential-assist and rebound-chance tracking when a 10+ game sample is available. " 
+                               "Tracking is not a player-vs-defender assignment or play-type matchup model. " 
                                "Injury absences are contextual only; no unsupported minute redistribution is applied."),
             }
             output.append(row)
