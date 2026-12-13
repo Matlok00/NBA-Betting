@@ -5,7 +5,7 @@ GS; NBA Stats: WAS, UTA, NOP, NYK, SAS, GSW). Everything in the app is
 normalised to the NBA Stats style so that frames from both sources can be joined.
 """
 
-TEAM_NORMALIZATION_VERSION = 3
+TEAM_NORMALIZATION_VERSION = 4
 
 # ESPN team IDs are stable.
 ESPN_TEAM_IDS = {
@@ -77,3 +77,16 @@ def canonicalize_team_column(frame, column="TEAM_ABBREVIATION"):
         return out
     out[column] = out[column].map(canonical_team_abbr)
     return out
+
+
+def teams_with_metric(frame, metric):
+    """Return canonical teams with a finite, non-null value for one metric."""
+    import pandas as pd
+
+    normalized = canonicalize_team_column(frame)
+    if (normalized.empty or metric not in normalized.columns
+            or "TEAM_ABBREVIATION" not in normalized.columns):
+        return set()
+    values = pd.to_numeric(normalized[metric], errors="coerce")
+    valid = values.notna() & normalized["TEAM_ABBREVIATION"].ne("")
+    return set(normalized.loc[valid, "TEAM_ABBREVIATION"].astype(str))
