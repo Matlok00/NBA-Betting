@@ -678,6 +678,12 @@ _diag_lines = [
         + " | rebound chances: " + str((st.session_state.get("tracking_meta", {}) or {}).get("rebounding_players", 0)),
     "NBA Tracking błędy: " + str((st.session_state.get("tracking_meta", {}) or {}).get("errors", []))
         + " | budżet: " + str((st.session_state.get("tracking_meta", {}) or {}).get("budget_error", "NONE")),
+    "NBA Stats adapter: " + str(NBA_STATS_SOURCE_VERSION),
+    "Bezpośrednie matchupy: " + str((st.session_state.get("matchup_meta", {}) or {}).get("direct", {}).get("status", "NOT RUN"))
+        + " | wiersze: " + str((st.session_state.get("matchup_meta", {}) or {}).get("direct", {}).get("rows", 0))
+        + " | gracze z obrońcą: " + str((st.session_state.get("matchup_meta", {}) or {}).get("defender_players", 0)),
+    "Synergy play-types: " + str((st.session_state.get("matchup_meta", {}) or {}).get("playtype", {}).get("status", "NOT RUN"))
+        + " | PTS skorygowane: " + str((st.session_state.get("matchup_meta", {}) or {}).get("pts_adjusted", 0)),
     "Status kontuzji: " + str(_diag_injury.get("status", "NO DATA")) + " | ESPN: " + str(_diag_injury.get("espn_status", "NO DATA")) + " | NBA Official: " + str(_diag_injury.get("official_status", "NO DATA")) + " | rekordy: " + str(_diag_injury.get("rows", 0)),
     "Rotacja historyczna: " + str(_diag_rotation.get("status", "NO DATA")) + " | team-games: " + str(_diag_rotation.get("team_games", 0)) + " | player-games: " + str(_diag_rotation.get("history_rows", 0)) + " | skorygowani: " + str(_diag_rotation.get("adjusted_players", 0)),
     "Czasówki źródeł: " + (str(_diag_timing) if _diag_timing else "NO DATA"),
