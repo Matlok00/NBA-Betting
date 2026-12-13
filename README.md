@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.15
+# NBA EDGE ENGINE — Build 3.16
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -277,3 +277,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - The diagnostic report exposes PBP Stats status, coverage, errors, final team pace/defence coverage and any teams still missing context.
 - PBP Stats is a separate API/data-processing path, but its data is derived from NBA play-by-play; it is not claimed as fully independent statistical ground truth. Its current-season live coverage must be confirmed from a Streamlit scan.
 - BALLDONTLIE is not activated as a live adapter because its advanced endpoints require an API key/subscription; no credentials are assumed or fabricated.
+
+
+## Build 3.16 — market-specific context quality
+- Clarified projection quality: missing pace is now reported separately from missing market-specific opponent allowance.
+- PBP Stats pace + opponent points efficiency can support the PTS matchup factor, but the pace-efficiency summary does not provide opponent rebounds, assists, threes, attempts, steals or blocks. Those markets remain explicitly unadjusted until a compatible opponent-stat feed is available.
+- Diagnostic report now shows the number of projection-market rows with a matchup factor applied, pace data present, and market-specific matchup data missing.
+- This is a reporting/quality-label correction; it does not manufacture missing defensive stats or change projection weights.
