@@ -123,6 +123,10 @@ def test_projection_quality_marks_small_recent_sample():
     players["FG3A"] = pd.NA
     recent = nba_recent()
     recent["GP"] = 3
+    # NBA Stats and ESPN use different player IDs; match the sample onto the
+    # ESPN roster before testing the projection-quality classification.
+    recent, report = match_recent_to_espn(players, recent)
+    assert report["matched"] == 1
     df = build_player_projections(
         players, recent_stats_10=recent, recent_stats_5=recent,
         opponent_by_team={"LAL": "DEN"}
