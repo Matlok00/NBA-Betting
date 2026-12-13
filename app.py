@@ -8,7 +8,8 @@ import importlib
 
 import engine.projections as projections_module
 import engine.sources as source_module
-if not hasattr(source_module, "fetch_espn_player_recent_form"):
+if (not hasattr(source_module, "fetch_espn_player_recent_form")
+        or not hasattr(source_module, "fetch_espn_rotation_game_logs")):
     importlib.reload(source_module)
 from engine.budget import run_within_budget
 from engine.injuries import apply_availability, fetch_espn_injuries
