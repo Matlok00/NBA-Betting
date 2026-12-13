@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.4
+# NBA EDGE ENGINE — Build 3.5
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -171,3 +171,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - UI diagnostics show the status of each provider and link to the exact official PDF used.
 - Offline tests cover dynamic URL selection, future-report rejection, PDF table parsing, source agreement/conflict and outage handling.
 - This build verifies designations from two sources; it does not yet backfill historical injury states or independently verify every player not listed in either feed.
+
+
+## Build 3.5 — Shot & Points Opportunity Engine
+- PTS is decomposed into projected 2-point makes, 3-point makes and free throws: **2 × 2PM + 3 × 3PM + FTM**.
+- The model separately projects FGA, 2PA/2PM, 3PA/3PM and FTA/FTM from season + L10 + L5 per-minute rates, using the same sample-aware shrinkage policy as the other markets.
+- The shot profile is accepted only when all six shooting inputs exist and the blended made/attempted relationships are internally coherent. Missing or contradictory inputs trigger a clearly labelled per-minute fallback; missing attempts are never treated as zero.
+- PTS, 3PM and FGA now share the same shot-volume foundation, reducing inconsistencies between related market projections. Shooting percentages are derived from projected makes/attempts, not independently averaged percentages.
+- The diagnostic fields expose projected shot components and the selected model path.
+- This remains a deterministic projection layer, not a trained or backtested model. Opponent shot-profile/zone allowances, tracking data, player-level defensive assignments and calibrated distributions are not yet integrated. The existing opponent PTS allowance is only a conservative team-level proxy.
