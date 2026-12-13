@@ -109,7 +109,7 @@ def build_position_defense_profile(game_logs, roster,
             "Opponent": opponent, "Position": position,
             "Team-games": team_games, "Player-games": player_games,
             "Players": int(player_ids),
-            "Status": "VERIFIED SAMPLE" if team_games >= int(min_team_games)
+            "Status": "SUFFICIENT SLATE SAMPLE" if team_games >= int(min_team_games)
                       and player_ids >= int(min_players) else "INSUFFICIENT SAMPLE",
         }
         means = group[stats].mean()
@@ -127,7 +127,7 @@ def build_position_defense_profile(game_logs, roster,
         rows.append(row)
 
     profile = pd.DataFrame(rows)
-    covered = int((profile["Status"] == "VERIFIED SAMPLE").sum()) if not profile.empty else 0
+    covered = int((profile["Status"] == "SUFFICIENT SLATE SAMPLE").sum()) if not profile.empty else 0
     return profile, {
         "status": "OK" if covered else ("PARTIAL" if not profile.empty else "NO DATA"),
         "log_rows": int(len(logs)),
@@ -135,6 +135,8 @@ def build_position_defense_profile(game_logs, roster,
         "profile_rows": int(len(profile)), "covered_rows": covered,
         "min_team_games": int(min_team_games), "min_players": int(min_players),
         "position_games": {str(k): int(v) for k, v in league_counts.to_dict().items()},
+        "sample_scope": "Current slate rosters only; not a full-league position-defense census.",
+        "position_definition": "Current ESPN roster position applied to historical player logs.",
         "errors": [],
     }
 
