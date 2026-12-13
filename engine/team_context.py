@@ -13,11 +13,10 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.6)"}
 
 # Keys are deliberately conservative: only labels with an unambiguous meaning map.
 _TEAM_ALIASES = {
-    "pace": "PACE", "pacefactor": "PACE", "paceper48": "PACE", "pacefactor": "PACE", "paceper48": "PACE",
+    "pace": "PACE", "pacefactor": "PACE", "paceper48": "PACE",
     "offrating": "OFF_RATING",
     "offensiverating": "OFF_RATING",
-    "defrating": "DEF_RATING", "defensiveefficiency": "DEF_RATING", "defensiveefficiency": "DEF_RATING", "defensiverating": "DEF_RATING",
-    "defensiverating": "DEF_RATING",
+    "defrating": "DEF_RATING", "defensiveefficiency": "DEF_RATING", "defensiverating": "DEF_RATING",
     "netrating": "NET_RATING",
 }
 _OPP_ALIASES = {
