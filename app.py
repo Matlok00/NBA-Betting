@@ -431,8 +431,12 @@ if games:
                         # Current availability is fetched before projection so only confirmed OUT
                         # teammates can trigger a historical rotation scenario.
                         with st.spinner("Weryfikuję kontuzje w ESPN i oficjalnym raporcie NBA..."):
-                            espn_injuries, espn_injury_meta = fetch_injuries_cached()
-                            official_injuries, official_injury_meta = fetch_official_injuries_cached()
+                            from concurrent.futures import ThreadPoolExecutor
+                            with ThreadPoolExecutor(max_workers=2) as injury_pool:
+                                espn_future = injury_pool.submit(fetch_injuries_cached)
+                                official_future = injury_pool.submit(fetch_official_injuries_cached)
+                                espn_injuries, espn_injury_meta = espn_future.result()
+                                official_injuries, official_injury_meta = official_future.result()
                         injuries = reconcile_injury_sources(espn_injuries, official_injuries)
                         espn_ok = espn_injury_meta.get("status") == "OK"
                         official_ok = official_injury_meta.get("status") == "OK"
