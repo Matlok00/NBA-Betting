@@ -607,7 +607,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.6",
+    "Build: 3.10",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -627,6 +627,10 @@ _diag_lines = [
     "Rotacja historyczna: " + str(_diag_rotation.get("status", "NO DATA")) + " | team-games: " + str(_diag_rotation.get("team_games", 0)) + " | player-games: " + str(_diag_rotation.get("history_rows", 0)) + " | skorygowani: " + str(_diag_rotation.get("adjusted_players", 0)),
     "Czasówki źródeł: " + (str(_diag_timing) if _diag_timing else "NO DATA"),
     "Liczba projekcji: " + str(len(_diag_proj)),
+    "Walk-forward backtest: " + str((st.session_state.get("backtest_meta", {}) or {}).get("status", "NOT RUN"))
+        + " | prognozy OOS: " + str((st.session_state.get("backtest_meta", {}) or {}).get("forecast_rows", 0)),
+    "Empiryczna zmienność SD: " + str((st.session_state.get("backtest_meta", {}) or {}).get("volatility_updated", 0))
+        + " rynków | zawodnicy: " + str((st.session_state.get("backtest_meta", {}) or {}).get("volatility_players", 0)),
 ]
 if not _diag_proj.empty:
     if "Market" in _diag_proj.columns:
@@ -670,7 +674,7 @@ if not projections.empty:
     inj_meta = st.session_state.get("injury_meta", {})
     team_ready = st.session_state.get("team_stats_count", 0) > 0 and st.session_state.get("opponent_stats_count", 0) > 0
     st.warning(
-        "Linia fair jest punktem odniesienia modelu, a nie linią bukmachera ani rekomendacją OVER/UNDER. Zmienność nie jest jeszcze skalibrowana backtestem. "
+        "Linia fair jest punktem odniesienia modelu, a nie linią bukmachera ani rekomendacją OVER/UNDER. SD może pochodzić z empirycznych logów zawodnika, ale nadal nie jest skalibrowane OOS dla kontekstowego silnika. "
         + ("Korekty tempa i pace-normalized matchup są stosowane. " if team_ready
            else "Dane tempa/obrony drużyn nie zostały pobrane — korekty tempa i matchupu NIE są stosowane. ")
         + "Minutes Engine uwzględnia trend minut. Injury Redistribution stosuje wyłącznie małe, historycznie potwierdzone sygnały przy dostępnych próbach; brak występu w meczu nie potwierdza kontuzji. Dane lineup/on-off i trackingowe nadal nie są dostępne."
