@@ -433,3 +433,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - The benchmark uses only pre-target-date history. Same-day outcomes remain unavailable to forecasts for that date. It does not reconstruct historical opponent matchup, injury, or tracking context.
 - Tightened pick decision gate: a calibrated SD input is not the same as calibrated OVER/UNDER outcome probabilities. `CALIBRATED INPUT` can no longer pass the pick engine; it requires an explicit market-specific `CALIBRATED PROBABILITY` status after OOS reliability validation.
 - Added regression tests for baseline metrics, paired composite baselines, future-data leakage, and the stricter probability gate.
+
+
+## Build 3.35 — Out-of-sample probability reliability diagnostics
+- Added `engine/probability_validation.py` to evaluate probability-distribution reliability on walk-forward OOS forecasts.
+- For each player-game forecast, creates three predeclared half-point threshold scenarios at -0.5 SD, forecast mean, and +0.5 SD. Thresholds depend only on forecast inputs, never the realized result.
+- Reports per-market Brier score, Brier skill versus prevalence, log loss, expected calibration error, observed OVER rate, mean predicted probability, and unique player-game sample size.
+- Streamlit displays this diagnostic alongside OOS projection-vs-baseline metrics.
+- Critical scope restriction: thresholds are synthetic diagnostics, not archived Betclic/market lines. Even a large sample is labelled research-only and cannot pass the pick engine's market-specific probability calibration gate.
+- Regression tests cover threshold construction, sample gates, actual-result independence of generated thresholds/probabilities, and invalid inputs.
