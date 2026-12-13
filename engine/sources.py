@@ -7,7 +7,7 @@ import streamlit as st
 from datetime import date
 
 # NBA EDGE ENGINE source adapter — projection MVP sync marker
-NBA_STATS_ADAPTER_VERSION = "espn-gamelog-and-team-context-fallback-v3"
+NBA_STATS_ADAPTER_VERSION = "nba-tracking-passing-rebounding-v4"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/1.1)"}
 ESPN_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
 NBA_SCOREBOARD = "https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json"
