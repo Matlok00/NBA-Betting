@@ -114,3 +114,19 @@ def test_market_without_season_baseline_is_marked_recent_only():
     assert "RECENT ONLY — NO SEASON BASELINE" in row["Data status"]
     assert row["Projection"] > 0
     assert row["Projection quality"] == "LIMITED — RECENT ONLY"
+
+
+
+def test_projection_quality_marks_small_recent_sample():
+    players = espn_players().copy()
+    players["FG3M"] = pd.NA
+    players["FG3A"] = pd.NA
+    recent = nba_recent()
+    recent["GP"] = 3
+    df = build_player_projections(
+        players, recent_stats_10=recent, recent_stats_5=recent,
+        opponent_by_team={"LAL": "DEN"}
+    )
+    row = df[df["Market"] == "3PM"].iloc[0]
+    assert row["Recent sample games"] == 3
+    assert row["Projection quality"] == "INSUFFICIENT — RECENT SAMPLE <5"
