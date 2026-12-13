@@ -266,7 +266,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.7 • Prop Probability & Value Calculator • Resilient Team Data")
+st.caption("Build 3.9 • Matchup Shortlist • Walk-Forward Backtest • Prop Value Engine")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -288,6 +288,7 @@ if st.button("⚡ SKANUJ CAŁĄ KOLEJKĘ",use_container_width=True):
     st.session_state["backtest_forecasts"] = pd.DataFrame()
     st.session_state["backtest_metrics"] = pd.DataFrame()
     st.session_state["backtest_meta"] = {}
+    st.session_state["bulk_edge_results"] = pd.DataFrame()
     try:
         st.session_state.games=ensure_slate_team_ids(fetch_espn_slate(game_date.strftime("%Y%m%d")))
         st.session_state.projections=pd.DataFrame()
@@ -351,6 +352,7 @@ if games:
                         st.session_state["backtest_forecasts"] = pd.DataFrame()
                         st.session_state["backtest_metrics"] = pd.DataFrame()
                         st.session_state["backtest_meta"] = {}
+                        st.session_state["bulk_edge_results"] = pd.DataFrame()
                         team_counts = players.groupby("TEAM_ABBREVIATION")["PLAYER_ID"].nunique().sort_values(ascending=False).to_dict()
                         st.session_state.data_quality = {
                             **roster_quality,
