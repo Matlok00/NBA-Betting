@@ -76,6 +76,7 @@ def patched(monkeypatch):
     monkeypatch.setattr(sources, "fetch_espn_slate", lambda d: [
         {"away": "LAL", "home": "DEN", "away_id": "13", "home_id": "7", "status": "Scheduled", "start": ""}])
     monkeypatch.setattr(sources, "fetch_nba_player_recent_stats", nba_recent)
+    monkeypatch.setattr(sources, "fetch_nba_player_tracking_stats", lambda season: pd.DataFrame())
     monkeypatch.setattr(sources, "fetch_nba_team_stats", lambda season: pd.DataFrame([
         {"TEAM_ABBREVIATION": "LAL", "PACE": 101.0}, {"TEAM_ABBREVIATION": "DEN", "PACE": 98.0},
         {"TEAM_ABBREVIATION": "BOS", "PACE": 94.0}]))   # third team so the league mean differs from this game
@@ -129,7 +130,7 @@ def test_stale_projection_module_in_memory_is_reloaded(patched):
     at.run()
     assert not at.exception, [e.value for e in at.exception]
     assert not at.error
-    assert projections.PROJECTION_API_VERSION >= 11                  # app reloaded it
+    assert projections.PROJECTION_API_VERSION >= 13                  # app reloaded it
     assert "recent_stats_5" in projections.build_player_projections.__code__.co_varnames
 
 
@@ -224,3 +225,24 @@ def test_walk_forward_backtest_is_available_in_app(patched):
     current_pra = current_pra[current_pra["Market"] == "PRA"]
     assert current_pra["Estimated SD"].notna().any()
     assert current_pra["Volatility status"].astype(str).str.contains("HISTORICAL GAME-LOG SD").any()
+
+
+
+def test_app_matches_and_uses_tracking_opportunities(patched):
+    import engine.injuries as injuries
+
+    patched.setattr(injuries, "fetch_espn_injuries", lambda: (
+        pd.DataFrame(columns=injuries.COLUMNS),
+        {"status": "OK", "fetched_at": "t", "rows": 0, "error": ""}))
+    tracking = pd.DataFrame([
+        {"PLAYER_ID": 1630559, "PLAYER_NAME": "Austin Reaves", "TEAM_ABBREVIATION": "LAL",
+         "GP": 20, "MIN": 33.0, "POTENTIAL_AST": 8.0, "AST": 5.5},
+    ])
+    patched.setattr(sources, "fetch_nba_player_tracking_stats", lambda season: tracking.copy())
+    at = run_scan(None)
+    assert not at.exception, [e.value for e in at.exception]
+    proj = at.session_state["projections"]
+    ast = proj[(proj["Player"] == "Austin Reaves") & (proj["Market"] == "AST")].iloc[0]
+    assert ast["Tracking status"] == "APPLIED — POTENTIAL ASSISTS"
+    assert ast["Tracking blend weight %"] > 0
+    assert at.session_state["tracking_meta"]["matched_players"] == 1
