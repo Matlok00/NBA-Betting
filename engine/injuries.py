@@ -254,6 +254,11 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
             reasons = []
             if status == "NOT LISTED":
                 reasons.append("AVAILABILITY NOT CONFIRMED")
+            availability_source = str(row.get("Availability source", ""))
+            dual_source_status = ("ESPN" in availability_source
+                                  and "NBA Official Injury Report" in availability_source)
+            if status != "NOT LISTED" and not dual_source_status:
+                reasons.append("SINGLE-SOURCE AVAILABILITY")
             if row.get("Projection quality") != "CONTEXTUAL — TRACKING NOT AVAILABLE":
                 reasons.append("PROJECTION DATA INCOMPLETE")
             if row.get("Minutes confidence") != "HIGH — SEASON + L10":
@@ -261,7 +266,9 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
             if str(row.get("Absent teammates", "")).strip():
                 reasons.append("ROTATION IMPACT NOT MODELED")
             tier = ("SHORTLIST ONLY — " + " · ".join(reasons)
-                    if reasons else "READY FOR BOOKMAKER LINE CHECK — PARTIALLY VERIFIED")
+                    if reasons else ("READY FOR BOOKMAKER LINE CHECK — DUAL SOURCE"
+                                     if dual_source_status
+                                     else "READY FOR BOOKMAKER LINE CHECK — PARTIALLY VERIFIED"))
         recommendation_status.append(tier)
     out["Recommendation status"] = recommendation_status
     return out
