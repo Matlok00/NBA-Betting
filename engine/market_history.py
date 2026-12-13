@@ -9,11 +9,11 @@ import math
 import numpy as np
 import pandas as pd
 
-MARKET_HISTORY_VERSION = 1
+MARKET_HISTORY_VERSION = 2
 
 REQUIRED_LINE_COLUMNS = {
     "PLAYER_ID", "EVENT_ID", "GAME_START_UTC", "CAPTURED_AT_UTC",
-    "Market", "Line", "Odds", "Bookmaker",
+    "Market", "Line", "OverOdds", "UnderOdds", "Bookmaker",
 }
 FORECAST_KEYS = {"PLAYER_ID", "EVENT_ID", "Market", "Projection", "Predicted SD", "Actual"}
 VALID_MARKETS = {"PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK", "PRA", "PR", "PA"}
@@ -42,7 +42,8 @@ def validate_historical_lines(lines):
     frame["Market"] = frame["Market"].astype(str).str.upper().str.strip()
     frame["Bookmaker"] = frame["Bookmaker"].astype(str).str.strip()
     frame["Line"] = pd.to_numeric(frame["Line"], errors="coerce")
-    frame["Odds"] = pd.to_numeric(frame["Odds"], errors="coerce")
+    frame["OverOdds"] = pd.to_numeric(frame["OverOdds"], errors="coerce")
+    frame["UnderOdds"] = pd.to_numeric(frame["UnderOdds"], errors="coerce")
     frame["GAME_START_UTC"] = pd.to_datetime(frame["GAME_START_UTC"], utc=True, errors="coerce")
     frame["CAPTURED_AT_UTC"] = pd.to_datetime(frame["CAPTURED_AT_UTC"], utc=True, errors="coerce")
 
@@ -50,7 +51,8 @@ def validate_historical_lines(lines):
         frame["PLAYER_ID"].ne("") & frame["EVENT_ID"].ne("")
         & frame["Bookmaker"].ne("") & frame["Market"].isin(VALID_MARKETS)
         & frame["Line"].notna() & frame["Line"].ge(0)
-        & frame["Odds"].notna() & frame["Odds"].gt(1.0) & frame["Odds"].le(1000)
+        & frame["OverOdds"].notna() & frame["OverOdds"].gt(1.0) & frame["OverOdds"].le(1000)
+        & frame["UnderOdds"].notna() & frame["UnderOdds"].gt(1.0) & frame["UnderOdds"].le(1000)
         & frame["GAME_START_UTC"].notna() & frame["CAPTURED_AT_UTC"].notna()
         & frame["CAPTURED_AT_UTC"].lt(frame["GAME_START_UTC"])
     )
@@ -123,13 +125,15 @@ def evaluate_historical_line_reliability(forecasts, lines, min_forecasts=100, bi
             actual = float(row["Actual"])
             line = float(row["Line"])
             observed = 1 if actual > line else 0 if actual < line else None
-            odds = float(row["Odds"])
-            ev_over = over * (odds - 1.0) - under
-            ev_under = under * (odds - 1.0) - over
+            over_odds = float(row["OverOdds"])
+            under_odds = float(row["UnderOdds"])
+            ev_over = over * (over_odds - 1.0) - under
+            ev_under = under * (under_odds - 1.0) - over
             rows.append({
                 "PLAYER_ID": row["PLAYER_ID"], "EVENT_ID": row["EVENT_ID"],
                 "GAME_DATE": row["GAME_DATE"], "Market": row["Market"],
-                "Bookmaker": row["Bookmaker"], "Line": line, "Odds": odds,
+                "Bookmaker": row["Bookmaker"], "Line": line,
+                "OverOdds": over_odds, "UnderOdds": under_odds,
                 "Actual": actual, "Predicted OVER probability": p_over,
                 "Observed OVER": observed, "Push probability": push,
                 "OVER EV / 1u": ev_over, "UNDER EV / 1u": ev_under,
