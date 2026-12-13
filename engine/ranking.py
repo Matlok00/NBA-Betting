@@ -59,7 +59,8 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
             min(1.5, abs(playtype_factor - 1.0) * 50.0)
             if playtype_factor is not None and playtype_applied else 0.0
         )
-        defender_name = str(row.get("Historical top defender", "") or "")
+        raw_defender_name = row.get("Historical top defender", "")
+        defender_name = "" if pd.isna(raw_defender_name) else str(raw_defender_name)
         defender_minutes = _number(row.get("Historical matchup minutes"))
         defender_possessions = _number(row.get("Historical matchup possessions"))
         score = (minute_score + quality_score + min(5.0, matchup_strength)
