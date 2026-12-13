@@ -95,7 +95,7 @@ def fetch_nba_player_stats(season):
         leaguedashplayerstats.LeagueDashPlayerStats,
         season=season, per_mode_detailed="PerGame", measure_type_detailed_defense="Base"
     )[0]
-    keep = [c for c in ["PLAYER_ID","PLAYER_NAME","TEAM_ABBREVIATION","GP","MIN","PTS","REB","AST","FGM","FGA","FG_PCT","FG3M","FG3A","FG3_PCT","FTM","FTA","FT_PCT","TOV","USG_PCT"] if c in df.columns]
+    keep = [c for c in ["PLAYER_ID","PLAYER_NAME","TEAM_ABBREVIATION","GP","MIN","PTS","REB","AST","FGM","FGA","FG_PCT","FG3M","FG3A","FG3_PCT","FTM","FTA","FT_PCT","STL","BLK","TOV","USG_PCT"] if c in df.columns]
     return df[keep].sort_values("MIN", ascending=False)
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -160,7 +160,7 @@ def fetch_nba_team_opponent_stats(season):
     )[0]
     keep = [c for c in [
         "TEAM_ABBREVIATION", "OPP_PTS", "OPP_FGA", "OPP_FG_PCT",
-        "OPP_REB", "OPP_AST", "OPP_FG3A", "OPP_FG3M", "OPP_FG3_PCT"
+        "OPP_REB", "OPP_AST", "OPP_FG3A", "OPP_FG3M", "OPP_FG3_PCT", "OPP_STL", "OPP_BLK"
     ] if c in df.columns]
     return df[keep]
 
