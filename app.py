@@ -36,6 +36,7 @@ from engine.players import match_recent_to_espn
 from engine.rotation import estimate_rotation_adjustments
 from engine.model import calculate_edges
 from engine.backtest import walk_forward_backtest, apply_empirical_volatility
+from engine.probability_validation import evaluate_probability_reliability
 from engine.ranking import build_candidate_shortlist
 import engine.pick_engine as pick_engine_module
 if getattr(pick_engine_module, "PICK_ENGINE_VERSION", 0) < 1:
@@ -322,7 +323,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.34 • Opportunity Integrity & Diagnostics")
+st.caption("Build 3.35 • Opportunity Integrity & Diagnostics")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -1703,6 +1704,9 @@ else:
                 forecasts, metrics = walk_forward_backtest(
                     logs, min_history=5, window=10, min_calibration_n=20
                 )
+                probability_scenarios, probability_metrics = evaluate_probability_reliability(
+                    forecasts, min_forecasts=100, bins=10
+                )
                 updated_projections, volatility_meta = apply_empirical_volatility(
                     st.session_state.get("projections", pd.DataFrame()),
                     logs, as_of_date=game_date, min_games=8, window=20
@@ -1710,6 +1714,8 @@ else:
                 st.session_state["projections"] = updated_projections
                 st.session_state["backtest_forecasts"] = forecasts
                 st.session_state["backtest_metrics"] = metrics
+                st.session_state["backtest_probability_scenarios"] = probability_scenarios
+                st.session_state["backtest_probability_metrics"] = probability_metrics
                 st.session_state["backtest_meta"] = {
                     **fetch_meta, "game_rows": int(len(logs)),
                     "players_with_logs": int(logs["PLAYER_ID"].nunique()) if not logs.empty else 0,
@@ -1723,6 +1729,8 @@ else:
             except Exception as exc:
                 st.session_state["backtest_forecasts"] = pd.DataFrame()
                 st.session_state["backtest_metrics"] = pd.DataFrame()
+                st.session_state["backtest_probability_scenarios"] = pd.DataFrame()
+                st.session_state["backtest_probability_metrics"] = pd.DataFrame()
                 st.session_state["backtest_meta"] = {"status": "ERROR", "errors": [f"{type(exc).__name__}: {exc}"]}
     backtest_meta = st.session_state.get("backtest_meta", {})
     if backtest_meta:
@@ -1747,6 +1755,11 @@ else:
         st.markdown("**Wyniki poza próbą treningową (OOS)**")
         st.dataframe(backtest_metrics_frame.round(3), use_container_width=True, hide_index=True)
         st.caption("MAE modelu zestawiamy z MAE prostego baseline sezonowego i L10. Dodatnia poprawa oznacza mniejszy błąd niż baseline; ujemna oznacza, że prostsza metoda była lepsza. 80% / 90% coverage to empiryczny odsetek wyników w przedziale prognozy. Metryki oceniają player-only replay rdzenia live; nie walidują historycznych korekt matchupowych, kontuzji ani trackingu i nie są skutecznością kuponów. Sama kalibracja SD nie kalibruje jeszcze rozkładu prawdopodobieństwa zakładu.")
+        probability_metrics_frame = st.session_state.get("backtest_probability_metrics", pd.DataFrame())
+        if not probability_metrics_frame.empty:
+            st.markdown("**Diagnostyka prawdopodobieństw — scenariusze syntetycznych linii**")
+            st.dataframe(probability_metrics_frame.round(3), use_container_width=True, hide_index=True)
+            st.caption("Brier, log loss i ECE oceniają kształt rozkładu na progach wyznaczonych z projekcji i SD, bez użycia wyniku meczu do wyboru linii. To diagnostyka OOS, a NIE kalibracja na historycznych liniach Betclic ani podstawa do zatwierdzenia typu.")
         with st.expander("Szczegóły prognoz historycznych"):
             st.dataframe(
                 st.session_state["backtest_forecasts"].sort_values("GAME_DATE", ascending=False).head(300),
