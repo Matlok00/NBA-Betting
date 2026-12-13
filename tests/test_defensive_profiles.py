@@ -129,3 +129,20 @@ def test_static_synthetic_csv_corpus_matches_expected_scale():
     assert logs["PLAYER_ID"].nunique() == 450
     assert len(logs) == 3600
     assert logs["EVENT_ID"].nunique() == 240
+
+
+def test_missing_optional_stat_columns_fail_closed_without_crashing():
+    roster, logs = make_full_league_defense_fixture()
+    logs = logs.drop(columns=["FG3A", "FTA"])
+    profile, meta = build_archetype_defense_profile(
+        logs, roster, as_of_date="2026-12-01"
+    )
+    assert profile.empty
+    assert meta["status"] == "NO CLASSIFIABLE PLAYERS"
+
+
+def test_player_archetype_map_rejects_missing_event_identifier():
+    roster, logs = make_full_league_defense_fixture()
+    logs = logs.drop(columns=["EVENT_ID"])
+    result = build_player_archetype_map(logs, as_of_date="2026-12-01")
+    assert result.empty
