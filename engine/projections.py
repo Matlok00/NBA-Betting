@@ -415,7 +415,6 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 elif market == "REB" and opportunity.get("status") == "APPLIED — REBOUND CHANCES":
                     projected_opportunity = opportunity["opportunity_projection"] * pace_factor * matchup_factor
                     weight = opportunity["blend_weight"]
-                    projection = projection * (1.0 - weight) + projected_opportunity * weight
                     adjusted_chances = opportunity["projected_opportunities"] * pace_factor * matchup_factor
                     opportunity_info.update({
                         "Rebound chances per game": round(opportunity["opportunities_per_game"], 2),
