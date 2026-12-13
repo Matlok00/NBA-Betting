@@ -1831,7 +1831,7 @@ else:
                 historical_metrics = st.session_state.get("historical_line_metrics", pd.DataFrame())
                 if not historical_metrics.empty:
                     st.dataframe(historical_metrics.round(3), use_container_width=True, hide_index=True)
-                    st.caption("To walidacja na rzeczywistych historycznych liniach i kursach, ale nadal badawcza. Przed dopuszczeniem typów wymagany jest niezależny chronologiczny holdout; wiele snapshotów nie jest liczone jako niezależne obserwacje.")
+                    st.caption("To walidacja na rzeczywistych historycznych liniach i kursach. Chronologiczny holdout jest liczony osobno po dacie; mimo poprawy wynik pozostaje badawczy, nie odblokowuje typów i wymaga potwierdzenia na kolejnych okresach. Wiele snapshotów tego samego rynku nie jest liczone jako niezależne obserwacje.")
                 historical_detail = st.session_state.get("historical_line_detail", pd.DataFrame())
                 if not historical_detail.empty:
                     st.download_button(
