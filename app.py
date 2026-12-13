@@ -9,6 +9,13 @@ import requests
 
 import importlib
 
+# Load the shared team normalizer before any engine module that imports its
+# functions directly. This avoids stale function references after Streamlit
+# reruns/redeploys and keeps all providers on the same canonical team rules.
+import engine.teams as teams_module
+if getattr(teams_module, "TEAM_NORMALIZATION_VERSION", 0) < 3:
+    importlib.reload(teams_module)
+
 import engine.minutes as minutes_module
 if getattr(minutes_module, "MINUTES_ENGINE_VERSION", 0) < 2:
     importlib.reload(minutes_module)
@@ -354,7 +361,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.53 • Roster Normalizer Dependency Refresh")
+st.caption("Build 3.54 • Shared Team Module Load Order")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
