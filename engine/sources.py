@@ -7,19 +7,18 @@ import streamlit as st
 from datetime import date
 
 # NBA EDGE ENGINE source adapter — projection MVP sync marker
-NBA_STATS_ADAPTER_VERSION = "espn-gamelog-fallback-v2"
+NBA_STATS_ADAPTER_VERSION = "espn-gamelog-and-team-context-fallback-v3"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/1.1)"}
 ESPN_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
 NBA_SCOREBOARD = "https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json"
 
 
-def _nba_stats_frames(endpoint_class, attempts=2, timeout_seconds=18, **kwargs):
+def _nba_stats_frames(endpoint_class, attempts=1, timeout_seconds=8, **kwargs):
     """Call NBA Stats with bounded retries that fit inside the app's shared scan budget.
 
-    Four NBA Stats tables are requested concurrently. A 60-second timeout multiplied
-    by three retries could outlive the app's 45-second budget, leaving abandoned calls
-    running while the user starts duplicate requests. Two 18-second attempts plus a
-    short backoff keep each provider job bounded below that shared budget.
+    Four NBA Stats tables are requested concurrently. Cloud-hosted requests have
+    repeatedly timed out, so fail fast after one bounded attempt and let independent
+    ESPN adapters fill only fields they can verify.
     """
     last_error = None
     for attempt in range(attempts):
@@ -29,7 +28,7 @@ def _nba_stats_frames(endpoint_class, attempts=2, timeout_seconds=18, **kwargs):
         except Exception as exc:
             last_error = exc
             if attempt + 1 < attempts:
-                time.sleep(1)
+                time.sleep(0.5)
     raise RuntimeError(
         f"NBA Stats nie odpowiedział po {attempts} próbach "
         f"(timeout {timeout_seconds} s na próbę). Ostatni błąd: {last_error}"
