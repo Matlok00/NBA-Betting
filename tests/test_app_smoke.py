@@ -295,8 +295,8 @@ def test_app_runs_advanced_direct_matchup_and_synergy_enrichment(patched):
     })
     at = run_scan(None)
     assert not at.exception, [e.value for e in at.exception]
-    from engine.players import match_recent_to_espn
-    manual_match, manual_report = match_recent_to_espn(
+    from engine.matchups import match_playtype_players_to_espn
+    manual_match, manual_report = match_playtype_players_to_espn(
         at.session_state["current_roster"], offense.copy()
     )
     assert len(manual_match) == 1, (
