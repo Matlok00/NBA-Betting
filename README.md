@@ -543,3 +543,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 ### Build 3.49 follow-up — strict next-date boundary
 - A randomized equivalence check exposed an edge case in the new date index: a same-day appearance could be mistaken for the next appearance. The index now uses a strict upper-bound search for the next later date, preserving the original positive-time-difference rule.
 - Added a regression test with a second same-day event to prevent the boundary case from returning.
+
+
+## Build 3.50 — Minutes input validation
+- Season, L10, and L5 average minutes are now independently checked against the valid per-game range (greater than zero and at most 48 minutes).
+- Invalid source windows are ignored rather than blended into a plausible-looking minutes estimate; valid remaining windows can still produce an explicitly limited estimate.
+- Added a per-player `Minutes input quality` diagnostic and regression tests for negative, zero, and over-48-minute inputs.
+- Added a module-version reload guard and bumped the projection API version so Streamlit cannot keep stale minutes logic in memory.
