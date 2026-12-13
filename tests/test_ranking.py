@@ -113,3 +113,30 @@ def test_shortlist_rejects_null_like_identity_and_nonfinite_projection():
         sample().iloc[[0]].assign(Projection=-1),
     ], ignore_index=True)
     assert build_candidate_shortlist(frame).empty
+
+
+def test_position_and_archetype_defense_are_visible_but_not_scored():
+    frame = sample().iloc[[0]].copy()
+    frame["Position"] = "PG"
+    frame["Position defense status"] = "SUFFICIENT SLATE SAMPLE"
+    frame["Position PTS factor"] = 1.12
+    frame["Position defense team-games"] = 9
+    frame["Position defense players"] = 8
+    frame["Archetype"] = "PRIMARY_CREATOR"
+    frame["Archetype defense status"] = "SUFFICIENT SLATE SAMPLE"
+    frame["Archetype PTS factor"] = 1.08
+    frame["Archetype defense team-games"] = 7
+    frame["Archetype defense players"] = 5
+    frame["Recent archetype defense status"] = "SUFFICIENT SAMPLE"
+    frame["Recent Archetype PTS factor"] = 1.04
+    frame["Recent archetype defense games"] = 6
+    frame["Recent archetype defense players"] = 4
+
+    result = build_candidate_shortlist(frame)
+    baseline = build_candidate_shortlist(sample().iloc[[0]])
+    row = result.iloc[0]
+    assert row["Position defense factor"] == 1.12
+    assert row["Archetype defense factor"] == 1.08
+    assert row["Recent archetype defense factor"] == 1.04
+    assert "SUPPORTING ONLY, NOT SCORED" in row["Why selected"]
+    assert row["Context score"] == baseline.iloc[0]["Context score"]
