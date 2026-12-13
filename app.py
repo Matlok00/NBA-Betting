@@ -337,7 +337,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.47 • Generation Observability")
+st.caption("Build 3.48 • Pipeline Checkpoints")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -400,11 +400,16 @@ if games:
         else:
             with st.spinner(f"Pobieram składy i statystyki ESPN dla {len(team_ids)} drużyn. To może potrwać..."):
                 generation_stage = "ESPN roster and season-stat retrieval"
+                generation_checkpoints = []
+                def record_generation_checkpoint(stage, **metrics):
+                    generation_checkpoints.append({"stage": stage, **metrics})
                 try:
                     generation_stage = "ESPN roster and season-stat retrieval"
                     players,errors=fetch_espn_player_baselines(team_ids,season_year)
                     st.session_state.player_count=len(players)
                     st.session_state.player_columns=list(players.columns) if hasattr(players,"columns") else []
+                    record_generation_checkpoint("ESPN season stats fetched", players=len(players),
+                                                  columns=len(st.session_state.player_columns))
                     opponents={}
                     for game in games:
                         if game.get("away") and game.get("home"):
@@ -425,6 +430,8 @@ if games:
                         players, roster_quality = validate_player_roster(players, expected_teams)
                         if players.empty:
                             raise RuntimeError("Po walidacji rosterów nie pozostały żadne poprawne rekordy zawodników.")
+                        record_generation_checkpoint("roster validated", players=len(players),
+                                                      teams=int(players["TEAM_ABBREVIATION"].nunique()))
                         st.session_state["current_roster"] = players.copy()
                         st.session_state["backtest_forecasts"] = pd.DataFrame()
                         st.session_state["backtest_metrics"] = pd.DataFrame()
@@ -468,6 +475,11 @@ if games:
                         generation_stage = "NBA Stats recent-form matching"
                         recent5, match5 = match_recent_to_espn(players, nba_data.get("L5"))
                         recent10, match10 = match_recent_to_espn(players, nba_data.get("L10"))
+                        record_generation_checkpoint("NBA Stats batch completed",
+                                                      l5_rows=len(nba_data.get("L5", pd.DataFrame())),
+                                                      l10_rows=len(nba_data.get("L10", pd.DataFrame())),
+                                                      team_rows=len(nba_data.get("TEAM", pd.DataFrame())),
+                                                      opponent_rows=len(nba_data.get("OPP", pd.DataFrame())))
                         recent_fallback_meta = {"used": False, "requested": 0, "received": 0,
                                                 "timed_out": 0, "errors": []}
                         # If NBA Stats fails or matches only part of the slate, use ESPN's
@@ -525,6 +537,9 @@ if games:
                                 report["by_method"]["ESPN Game Logs"] = report["fallback_matched"]
                             final_recent_reports[label] = report
 
+                        record_generation_checkpoint("recent form merged",
+                                                      l5_players=len(recent5), l10_players=len(recent10),
+                                                      fallback_players=int(recent_fallback_meta.get("received", 0)))
                         st.session_state.recent_fallback_meta = recent_fallback_meta
                         st.session_state.recent_match = final_recent_reports
 
@@ -692,6 +707,10 @@ if games:
                         team_context_meta["final_missing_defense"] = sorted(set(expected_teams) - final_defense_covered)
                         team_context_meta["source_order"] = "NBA Stats → ESPN Team Stats → PBP Stats (missing cells only)"
                         st.session_state.team_context_meta = team_context_meta
+                        record_generation_checkpoint("team context normalized",
+                                                      pace_teams=len(final_pace_covered),
+                                                      defense_teams=len(final_defense_covered),
+                                                      opponent_rows=len(opponent_stats))
                         st.session_state.team_data_errors = team_errors
                         st.session_state.team_stats_count = (
                             int(team_stats["PACE"].notna().sum())
@@ -734,6 +753,9 @@ if games:
                             ] if x),
                             "game_date": game_date.isoformat(),
                         }
+                        record_generation_checkpoint("injury sources reconciled",
+                                                      injury_rows=len(injuries),
+                                                      feeds_available=int(injury_available))
                         st.session_state.injury_meta = injury_meta
 
                         rotation_adjustments, rotation_meta = {}, {
@@ -772,9 +794,18 @@ if games:
                                 rotation_meta["status"] = "ROTATION SOURCE UNAVAILABLE"
                         if not injury_meta.get("feed_available"):
                             rotation_meta["status"] = "NO DATA — INJURY FEEDS UNAVAILABLE"
+                        record_generation_checkpoint("rotation analysis completed",
+                                                      adjustments=len(rotation_adjustments),
+                                                      history_rows=int(rotation_meta.get("history_rows", 0)))
                         st.session_state.rotation_meta = rotation_meta
 
                         generation_stage = "main player projection calculation"
+                        record_generation_checkpoint("projection inputs ready",
+                                                      players=len(players), l5_players=len(recent5),
+                                                      l10_players=len(recent10), team_rows=len(team_stats),
+                                                      opponent_rows=len(opponent_stats),
+                                                      tracking_players=len(tracking_stats),
+                                                      rotation_adjustments=len(rotation_adjustments))
                         result=build_player_projections(
                             players, recent_stats_5=recent5, recent_stats_10=recent10,
                             team_stats=team_stats, opponent_by_team=opponents,
@@ -783,6 +814,9 @@ if games:
                             tracking_stats=tracking_stats
                         )
 
+                        record_generation_checkpoint("base projections created",
+                                                      projection_rows=len(result),
+                                                      projected_players=int(result["Player ID"].nunique()) if not result.empty and "Player ID" in result else 0)
                         # Availability gate: injury statuses and historical rotation evidence stay separate.
                         generation_stage = "availability and recommendation eligibility mapping"
                         result = apply_availability(result, injuries, players=players,
@@ -797,9 +831,13 @@ if games:
                         st.session_state["matchup_details"] = pd.DataFrame()
                         st.session_state["matchup_playtype_details"] = pd.DataFrame()
                         st.session_state.source_errors=list(errors or [])
+                        record_generation_checkpoint("availability mapped",
+                                                      projection_rows=len(result),
+                                                      eligible_rows=int(result["Eligible"].sum()) if not result.empty and "Eligible" in result else 0)
                         st.session_state.generation_error = {
                             "status": "SUCCESS", "stage": "complete",
                             "players_received": len(players), "projections_created": len(result),
+                            "checkpoints": generation_checkpoints,
                         }
                         if result.empty:
                             st.session_state.source_errors.insert(0,"Pobrano zawodników, ale model nie utworzył projekcji. Najczęstsza przyczyna: brak MIN (średniej minut) lub brak rozpoznanych statystyk.")
@@ -812,6 +850,7 @@ if games:
                         "status": "FAILED", "stage": generation_stage,
                         "exception_type": type(exc).__name__, "message": str(exc),
                         "players_received": fetched_count, "traceback": trace[-5000:],
+                        "checkpoints": generation_checkpoints,
                     }
                     st.session_state.source_errors = [
                         f"Błąd generowania na etapie [{generation_stage}]: {type(exc).__name__}: {exc}",
@@ -832,7 +871,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.47",
+    "Build: 3.48",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -898,6 +937,10 @@ _diag_lines = [
         + " | status: " + str((st.session_state.get("generation_error", {}) or {}).get("status", "NO DATA"))
         + " | wyjątek: " + str((st.session_state.get("generation_error", {}) or {}).get("exception_type", "NONE"))
         + " | gracze zachowani: " + str((st.session_state.get("generation_error", {}) or {}).get("players_received", st.session_state.get("player_count", 0))),
+    "Etapy pipeline: " + " -> ".join(
+        str(item.get("stage", "?")) + " " + str({k: v for k, v in item.items() if k != "stage"})
+        for item in (st.session_state.get("generation_error", {}) or {}).get("checkpoints", [])
+    ) if (st.session_state.get("generation_error", {}) or {}).get("checkpoints") else "Etapy pipeline: NO CHECKPOINTS",
     "Liczba projekcji: " + str(len(_diag_proj)),
     "Walk-forward backtest: " + str((st.session_state.get("backtest_meta", {}) or {}).get("status", "NOT RUN"))
         + " | prognozy OOS: " + str((st.session_state.get("backtest_meta", {}) or {}).get("forecast_rows", 0)),
