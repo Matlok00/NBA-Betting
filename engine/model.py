@@ -91,54 +91,107 @@ def outcome_probabilities(market, projection, stddev, line):
 
 
 def calculate_edges(df):
-    """Evaluate entered bookmaker lines/odds; EV handles pushes and margin is not removed."""
+    """Evaluate every supplied row and retain invalid rows with explicit diagnostics.
+
+    Missing or malformed inputs are never silently dropped. Valid rows receive
+    model probabilities/EV; invalid rows remain visible with NaN calculations
+    and a row-level Calculation status.
+    """
     missing = [c for c in REQUIRED if c not in df.columns]
     if missing:
         raise ValueError("Brakuje wymaganych kolumn: " + ", ".join(missing))
-    d = df.copy()
-    for col in ["Line", "Odds", "Projection", "StdDev"]:
-        d[col] = pd.to_numeric(d[col], errors="coerce")
-    d = d.dropna(subset=["Line", "Odds", "Projection", "StdDev"]).copy()
-    if d.empty:
-        for col in ["Model probability", "Edge (pp)", "EV / 1u"]:
-            d[col] = pd.Series(dtype=float)
-        return d
-    if (d["Odds"] <= 1).any() or (d["StdDev"] <= 0).any() or (d["Projection"] < 0).any():
-        raise ValueError("Kurs musi być > 1, SD dodatnie, a projekcja nieujemna.")
+    d = df.copy().reset_index(drop=True)
+    numeric_columns = ["Line", "Odds", "Projection", "StdDev"]
+    for column in numeric_columns:
+        d[column] = pd.to_numeric(d[column], errors="coerce")
 
     calculated = []
     for _, row in d.iterrows():
-        outcome = outcome_probabilities(row["Market"], row["Projection"], row["StdDev"], row["Line"])
-        side = str(row["Side"]).upper().strip()
+        issues = []
+        values = {}
+        for column in numeric_columns:
+            value = row.get(column)
+            if pd.isna(value) or not math.isfinite(float(value)):
+                issues.append(f"brak lub nieprawidłowa wartość: {column}")
+            else:
+                values[column] = float(value)
+
+        if "Odds" in values and values["Odds"] <= 1:
+            issues.append("kurs musi być większy niż 1.00")
+        if "StdDev" in values and values["StdDev"] <= 0:
+            issues.append("SD musi być dodatnie")
+        if "Projection" in values and values["Projection"] < 0:
+            issues.append("projekcja nie może być ujemna")
+        if "Line" in values and values["Line"] < 0:
+            issues.append("linia nie może być ujemna")
+
+        market = str(row.get("Market", "")).upper().strip()
+        side = str(row.get("Side", "")).upper().strip()
+        if market not in COUNT_MARKETS and market not in COMPOSITE_MARKETS:
+            issues.append(f"nieobsługiwany rynek: {market or 'PUSTY'}")
         if side not in {"OVER", "UNDER"}:
-            raise ValueError(f"Nieznana strona zakładu: {row['Side']}")
-        win = outcome[f"{'Over' if side == 'OVER' else 'Under'} win probability"]
-        lose = outcome[f"{'Under' if side == 'OVER' else 'Over'} win probability"]
-        push = outcome["Push probability"]
-        decisive = win + lose
-        p_cond = win / decisive if decisive > 0 else 0.0
-        odds = float(row["Odds"])
-        vol_status = str(row.get("Volatility status", "")).upper()
-        calibrated = vol_status.startswith("CALIBRATED") and not vol_status.startswith("NOT CALIBRATED")
-        calculated.append({
-            "Over win probability": outcome["Over win probability"],
-            "Under win probability": outcome["Under win probability"],
-            "Push probability": push,
-            "Model probability": p_cond,
-            "Implied probability": 1.0 / odds,
-            "Fair odds": 1.0 / p_cond if p_cond > 0 else math.inf,
-            "Edge (pp)": (p_cond - 1.0 / odds) * 100.0,
-            "EV / 1u": win * (odds - 1.0) - lose,
-            "Distribution": outcome["Distribution"],
-            "Probability status": "CALIBRATED INPUT — verify backtest scope" if calibrated
-                else "NOT CALIBRATED — volatility input is not verified",
-        })
-    result = pd.DataFrame(calculated, index=d.index)
-    for col in result.columns:
-        d[col] = result[col]
+            issues.append(f"nieprawidłowa strona: {side or 'PUSTA'}")
+
+        result = {
+            "Over win probability": math.nan,
+            "Under win probability": math.nan,
+            "Push probability": math.nan,
+            "Model probability": math.nan,
+            "Implied probability": math.nan,
+            "Fair odds": math.nan,
+            "Edge (pp)": math.nan,
+            "EV / 1u": math.nan,
+            "Distribution": "NOT CALCULATED",
+            "Probability status": "NOT CALCULATED — INVALID ROW",
+            "Calculation status": "INVALID — " + "; ".join(issues) if issues else "VALID",
+        }
+        if not issues:
+            try:
+                outcome = outcome_probabilities(
+                    market, values["Projection"], values["StdDev"], values["Line"]
+                )
+                win = outcome[f"{'Over' if side == 'OVER' else 'Under'} win probability"]
+                lose = outcome[f"{'Under' if side == 'OVER' else 'Over'} win probability"]
+                push = outcome["Push probability"]
+                decisive = win + lose
+                probability = win / decisive if decisive > 0 else 0.0
+                odds = values["Odds"]
+                vol_status = str(row.get("Volatility status", "")).upper()
+                calibrated = (
+                    vol_status.startswith("CALIBRATED")
+                    and not vol_status.startswith("NOT CALIBRATED")
+                )
+                result.update({
+                    "Over win probability": outcome["Over win probability"],
+                    "Under win probability": outcome["Under win probability"],
+                    "Push probability": push,
+                    "Model probability": probability,
+                    "Implied probability": 1.0 / odds,
+                    "Fair odds": 1.0 / probability if probability > 0 else math.inf,
+                    "Edge (pp)": (probability - 1.0 / odds) * 100.0,
+                    "EV / 1u": win * (odds - 1.0) - lose,
+                    "Distribution": outcome["Distribution"],
+                    "Probability status": (
+                        "CALIBRATED INPUT — verify backtest scope" if calibrated
+                        else "NOT CALIBRATED — volatility input is not verified"
+                    ),
+                    "Calculation status": "VALID",
+                })
+            except (ValueError, OverflowError, ZeroDivisionError) as exc:
+                result["Calculation status"] = "INVALID — " + str(exc)
+        calculated.append(result)
+
+    result_frame = pd.DataFrame(calculated, index=d.index)
+    for column in result_frame.columns:
+        d[column] = result_frame[column]
     if "Data status" not in d.columns:
         d["Data status"] = "UNVERIFIED — imported line and odds"
-    return d.sort_values(["EV / 1u", "Edge (pp)"], ascending=False)
+    d["_calculation_order"] = d["Calculation status"].eq("VALID").astype(int)
+    d = d.sort_values(
+        ["_calculation_order", "EV / 1u", "Edge (pp)"],
+        ascending=[False, False, False], na_position="last"
+    )
+    return d.drop(columns="_calculation_order").reset_index(drop=True)
 
 
 def backtest_metrics(df):
