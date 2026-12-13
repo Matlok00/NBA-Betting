@@ -119,7 +119,7 @@ def build_team_defense_profile(opponent_totals, team_stats=None):
     base["League pace-normalized average"] = base["Market"].map(league)
     base["Raw defense factor"] = base.apply(
         lambda r: r["Pace-normalized allowed"] / r["League pace-normalized average"]
-        if r["League pace-normalized average"] > 0 else math.nan, axis=1
+        if r["League pace-normalized average"] > 0 else 1.0, axis=1
     )
     base["Raw defense factor"] = base["Raw defense factor"].clip(
         1.0 - MAX_RAW_FACTOR_DEVIATION, 1.0 + MAX_RAW_FACTOR_DEVIATION
@@ -139,7 +139,8 @@ def build_team_defense_profile(opponent_totals, team_stats=None):
     league_coverage = base.groupby("Market")["Opponent"].nunique().to_dict()
     base["Defense label"] = base.apply(
         lambda r: (
-            "WEAKNESS" if league_coverage.get(r["Market"], 0) >= 20 and r["League percentile"] <= 0.25
+            "NO LEAGUE BASELINE" if r["League pace-normalized average"] <= 0
+            else "WEAKNESS" if league_coverage.get(r["Market"], 0) >= 20 and r["League percentile"] <= 0.25
             else "STRENGTH" if league_coverage.get(r["Market"], 0) >= 20 and r["League percentile"] >= 0.75
             else "AVERAGE / LIMITED LEAGUE COVERAGE"
         ), axis=1
