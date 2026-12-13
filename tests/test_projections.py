@@ -318,3 +318,37 @@ def test_tracking_with_insufficient_sample_does_not_change_projection():
         assert a["Projection"] == b["Projection"]
         assert a["Tracking blend weight %"] == 0
         assert "INSUFFICIENT" in a["Tracking status"]
+
+
+
+def test_tracking_opportunity_uses_season_actual_when_provider_omits_made_stat():
+    players = espn_players()
+    tracking = pd.DataFrame([{
+        "PLAYER_ID": "1966", "PLAYER_NAME": "LeBron James", "TEAM_ABBREVIATION": "LAL",
+        "TRACKING_GP_PASSING": 20, "TRACKING_MIN_PASSING": 34.0, "POTENTIAL_AST": 15.0,
+        "TRACKING_GP_REBOUNDING": 19, "TRACKING_MIN_REBOUNDING": 33.5, "REB_CHANCES": 14.0,
+    }])
+    result = build_player_projections(players, tracking_stats=tracking, opponent_by_team={"LAL": "DEN"})
+    rows = {r["Market"]: r for _, r in result.iterrows()}
+    assert rows["AST"]["Tracking status"] == "APPLIED — POTENTIAL ASSISTS"
+    assert rows["REB"]["Tracking status"] == "APPLIED — REBOUND CHANCES"
+    assert rows["AST"]["Opportunity conversion source"] == "ESPN SEASON AST"
+    assert rows["REB"]["Opportunity conversion source"] == "ESPN SEASON REB"
+    assert rows["AST"]["Opportunity-based projection"] > 0
+    assert rows["REB"]["Opportunity-based projection"] > 0
+
+
+def test_tracking_opportunity_exposes_context_adjusted_chance_volume():
+    players = espn_players()
+    tracking = pd.DataFrame([{
+        "PLAYER_ID": "1966", "PLAYER_NAME": "LeBron James", "TEAM_ABBREVIATION": "LAL",
+        "TRACKING_GP_PASSING": 20, "TRACKING_MIN_PASSING": 34.0, "POTENTIAL_AST": 15.0, "AST": 8.5,
+        "TRACKING_GP_REBOUNDING": 19, "TRACKING_MIN_REBOUNDING": 33.5, "REB_CHANCES": 14.0, "REB": 7.0,
+    }])
+    result = build_player_projections(players, tracking_stats=tracking, opponent_by_team={"LAL": "DEN"})
+    rows = {r["Market"]: r for _, r in result.iterrows()}
+    assert rows["AST"]["Projected potential assists"] > 0
+    assert rows["AST"]["Opportunity-based projection"] > 0
+    assert rows["REB"]["Projected rebound chances"] > 0
+    assert rows["REB"]["Opportunity-based projection"] > 0
+    assert rows["AST"]["Opportunity conversion source"] == "NBA TRACKING AST"
