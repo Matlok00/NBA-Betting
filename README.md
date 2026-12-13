@@ -424,3 +424,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - The bulk line-comparison UI now carries projection quality, minutes confidence, availability and injury-source status into the decision layer. User confirmation applies only to the entered line/odds, not to the underlying model.
 - The engine does not create lines or odds, and it does not upgrade an uncalibrated probability to a verified edge.
 - Added tests for positive-path gates, uncalibrated volatility, injury/availability failures, minimum odds/edge and missing-field behavior.
+
+
+## Build 3.34 — Walk-forward baseline benchmarking and stricter pick calibration
+- Walk-forward forecasts now include two transparent reference models per market: a season-only per-minute baseline and an L10 per-minute baseline, each evaluated at the same projected minutes as the live-core replay.
+- Per-market OOS metrics now report baseline MAE, sample counts, MAE improvement versus each baseline, and the share of forecasts where the main model has lower absolute error than the season baseline.
+- Composite PRA/PR/PA baselines are constructed by summing component baselines on the same historical forecast date; actual composite outcomes remain paired per-game totals.
+- The benchmark uses only pre-target-date history. Same-day outcomes remain unavailable to forecasts for that date. It does not reconstruct historical opponent matchup, injury, or tracking context.
+- Tightened pick decision gate: a calibrated SD input is not the same as calibrated OVER/UNDER outcome probabilities. `CALIBRATED INPUT` can no longer pass the pick engine; it requires an explicit market-specific `CALIBRATED PROBABILITY` status after OOS reliability validation.
+- Added regression tests for baseline metrics, paired composite baselines, future-data leakage, and the stricter probability gate.
