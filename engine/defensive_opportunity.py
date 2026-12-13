@@ -36,7 +36,7 @@ def _source_signal(row, prefix, market):
     status = str(row.get(f"{prefix} defense status", ""))
     games = _number(row.get(f"{prefix} defense team-games"))
     players = _number(row.get(f"{prefix} defense players"))
-    raw = _number(row.get(f"{market} factor"))
+    raw = _number(row.get(f"{prefix} {market} factor"))
     if (status != "SUFFICIENT SLATE SAMPLE" or games is None or players is None
             or games < MIN_TEAM_GAMES or players < MIN_PLAYERS
             or raw is None or raw <= 0):
