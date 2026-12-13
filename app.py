@@ -66,7 +66,7 @@ from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_ab
 # Streamlit keeps imported modules in memory across redeploys, so an older engine.projections
 # can survive an update and crash with a signature mismatch. Reload it if it is older than
 # this app expects (no Streamlit calls here: set_page_config must stay the first one).
-REQUIRED_PROJECTION_API = 15
+REQUIRED_PROJECTION_API = 16
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     importlib.reload(projections_module)
 build_player_projections = projections_module.build_player_projections
@@ -1096,6 +1096,9 @@ if not projections.empty:
                     "Opportunity shadow delta": "Różnica shadow względem głównej projekcji",
                     "Opportunity shadow status": "Status projekcji okazji (bez wpływu na typy)",
                     "Opportunity conversion source": "Źródło danych konwersji okazji",
+                    "Opportunity sample alignment": "Zgodność prób tracking/ESPN",
+                    "Opportunity rate per 36": "Okazje na 36 minut",
+                    "Actual stat rate per 36": "Statystyka na 36 minut",
                     "Opportunity-based projection": "Projekcja z okazji przed połączeniem z bazą",
                     "Defensive opportunity factor": "Korekta defensywna archetypu/pozycji",
                     "Position PTS factor": "Obrona pozycji — punkty",
