@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.20
+# NBA EDGE ENGINE — Build 3.21
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -326,3 +326,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Diagnostics report the normalization mode per team, provider fields recognized, output metrics and team coverage. Defensive rating is calculated from opponent points per offensive possession only when both inputs are present.
 - Position/archetype profiles remain separate sampled player-game context and are not represented as full-team defensive allowance or used to change projections.
 - Tests cover provider game-count normalization without pace, the verified-pace fallback, missing denominators and schema mismatch.
+
+## Build 3.21 — tracking opportunity conversion hardening
+- Potential-assist and rebound-chance projections now retain the observed opportunity volume, conversion rate, and an explicit conversion-stat source.
+- If the tracking response omits made AST/REB, the conversion numerator falls back to the matched player's ESPN season per-game AST/REB. It does not silently drop valid opportunity data solely because the tracking endpoint omitted the made-stat column.
+- Opportunity counts are projected per minute, then adjusted by the same pace and market-matchup factors as the player projection. The report exposes both context-adjusted chances and the resulting opportunity-based AST/REB estimate.
+- Tracking contribution is shrunk and capped at 35% to limit sensitivity to a single provider feed. Missing or invalid tracking data leaves the base projection unchanged.
+- This remains conditional on the NBA optical tracking endpoint returning data. It does not synthesize potential assists or rebound chances when that feed is blocked.
