@@ -124,3 +124,23 @@ def test_rotation_history_uses_nearest_before_and_after_within_window():
 def test_rotation_engine_version_is_current():
     from engine.rotation import ROTATION_ENGINE_VERSION
     assert ROTATION_ENGINE_VERSION >= 2
+
+
+def test_rotation_history_skips_same_day_appearance_when_finding_next_game():
+    logs = history_frame(absent_games=(6, 7, 8))
+    # A separate event on the same calendar date must not count as a "next"
+    # appearance; the nearest strictly later date is used, as in the original rule.
+    same_day = []
+    for player in roster_frame().to_dict("records"):
+        if player["PLAYER_ID"] == "p1":
+            continue
+        same_day.append({
+            "PLAYER_ID": player["PLAYER_ID"], "PLAYER_NAME": player["PLAYER_NAME"],
+            "TEAM_ABBREVIATION": "AAA", "EVENT_ID": "g6-extra",
+            "GAME_DATE": "2026-11-07T00:00:00Z", "OPPONENT": "BBB",
+            "MIN": player["MIN"],
+        })
+    logs = pd.concat([logs, pd.DataFrame(same_day)], ignore_index=True)
+    history = build_rotation_history(logs, roster_frame(), as_of_date="2026-12-01")
+    target = history[(history["EVENT_ID"] == "g6") & (history["PLAYER_ID"] == "p1")].iloc[0]
+    assert "p2" in target["ABSENT_IDS"]
