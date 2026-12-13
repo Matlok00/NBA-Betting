@@ -247,7 +247,10 @@ def test_app_matches_and_uses_tracking_opportunities(patched):
     proj = at.session_state["projections"]
     ast = proj[(proj["Player"] == "Austin Reaves") & (proj["Market"] == "AST")].iloc[0]
     assert ast["Tracking status"] == "APPLIED — POTENTIAL ASSISTS"
-    assert ast["Tracking blend weight %"] > 0
+    assert ast["Tracking blend weight %"] == 0
+    assert ast["Opportunity research weight %"] > 0
+    assert ast["Opportunity shadow projection"] > 0
+    assert ast["Opportunity shadow status"] == "SHADOW ONLY — NOT VALIDATED OOS"
     assert at.session_state["tracking_meta"]["matched_players"] == 1
 
 
