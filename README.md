@@ -450,3 +450,13 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - The data-editor key is scoped to the slate and candidate set, preventing edits from a prior slate/candidate list from silently carrying into a new one.
 - Empty or failed comparisons also clear old results.
 - Added regression tests for signature stability and all key invalidation dimensions.
+
+
+## Build 3.37 — Historical sportsbook line validation
+- Adds `engine/market_history.py` to validate timestamped historical bookmaker quotes and match them to walk-forward forecasts by exact player ID, event ID, market, and game date.
+- Requires game start and quote-capture timestamps; post-tip quotes and malformed rows are rejected. Repeated snapshots resolve to the latest valid pregame quote per bookmaker/player/event/market.
+- Reports market/bookmaker-specific Brier score, log loss, ECE, pushes, and realized-vs-model EV using recorded decimal odds.
+- Streamlit accepts a CSV archive in the Walk-forward Backtest section and exports matched forecast/line/outcome rows.
+- Historical-line metrics remain research-only until a separate chronological holdout and sufficient market-specific samples pass. No synthetic line or unverified market calibration is promoted to a pick.
+- CSV schema: `PLAYER_ID, EVENT_ID, GAME_START_UTC, CAPTURED_AT_UTC, Market, Line, Odds, Bookmaker`.
+- Offline tests cover schema failures, invalid odds, post-tip rejection, latest pregame snapshot selection, exact event matching, and pushes.
