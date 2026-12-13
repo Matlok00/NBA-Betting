@@ -458,7 +458,7 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Reports market/bookmaker-specific Brier score, log loss, ECE, pushes, and realized-vs-model EV using recorded decimal odds.
 - Streamlit accepts a CSV archive in the Walk-forward Backtest section and exports matched forecast/line/outcome rows.
 - Historical-line metrics remain research-only until a separate chronological holdout and sufficient market-specific samples pass. No synthetic line or unverified market calibration is promoted to a pick.
-- CSV schema: `PLAYER_ID, EVENT_ID, GAME_START_UTC, CAPTURED_AT_UTC, Market, Line, Odds, Bookmaker`.
+- CSV schema: `PLAYER_ID, EVENT_ID, GAME_START_UTC, CAPTURED_AT_UTC, Market, Line, OverOdds, UnderOdds, Bookmaker`.
 - Offline tests cover schema failures, invalid odds, post-tip rejection, latest pregame snapshot selection, exact event matching, and pushes.
 
 
