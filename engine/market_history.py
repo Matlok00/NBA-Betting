@@ -37,10 +37,10 @@ def validate_historical_lines(lines):
                        "errors": ["Brak kolumn: " + ", ".join(missing)]}
 
     frame = lines.copy()
-    frame["PLAYER_ID"] = frame["PLAYER_ID"].astype(str).str.strip()
-    frame["EVENT_ID"] = frame["EVENT_ID"].astype(str).str.strip()
-    frame["Market"] = frame["Market"].astype(str).str.upper().str.strip()
-    frame["Bookmaker"] = frame["Bookmaker"].astype(str).str.strip()
+    frame["PLAYER_ID"] = frame["PLAYER_ID"].fillna("").astype(str).str.strip()
+    frame["EVENT_ID"] = frame["EVENT_ID"].fillna("").astype(str).str.strip()
+    frame["Market"] = frame["Market"].fillna("").astype(str).str.upper().str.strip().str.strip()
+    frame["Bookmaker"] = frame["Bookmaker"].fillna("").astype(str).str.strip()
     frame["Line"] = pd.to_numeric(frame["Line"], errors="coerce")
     frame["OverOdds"] = pd.to_numeric(frame["OverOdds"], errors="coerce")
     frame["UnderOdds"] = pd.to_numeric(frame["UnderOdds"], errors="coerce")
@@ -91,8 +91,8 @@ def evaluate_historical_line_reliability(forecasts, lines, min_forecasts=100, bi
     from .model import outcome_probabilities
 
     frame = forecasts.copy()
-    frame["PLAYER_ID"] = frame["PLAYER_ID"].astype(str)
-    frame["EVENT_ID"] = frame["EVENT_ID"].astype(str)
+    frame["PLAYER_ID"] = frame["PLAYER_ID"].fillna("").astype(str).str.strip()
+    frame["EVENT_ID"] = frame["EVENT_ID"].fillna("").astype(str).str.strip()
     frame["Market"] = frame["Market"].astype(str).str.upper()
     if "GAME_DATE" in frame.columns:
         frame["GAME_DATE"] = pd.to_datetime(frame["GAME_DATE"], utc=True, errors="coerce").dt.strftime("%Y-%m-%d")
@@ -102,6 +102,14 @@ def evaluate_historical_line_reliability(forecasts, lines, min_forecasts=100, bi
     for column in ("Projection", "Predicted SD", "Actual"):
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
     frame = frame.dropna(subset=["Projection", "Predicted SD", "Actual", "GAME_DATE"])
+    finite = np.isfinite(frame[["Projection", "Predicted SD", "Actual"]]).all(axis=1)
+    frame = frame.loc[finite & frame["Predicted SD"].gt(0)].copy()
+    forecast_keys = ["PLAYER_ID", "EVENT_ID", "Market", "GAME_DATE"]
+    if frame.duplicated(forecast_keys).any():
+        return pd.DataFrame(), pd.DataFrame(), {
+            **line_meta, "status": "DUPLICATE FORECAST KEYS", "matched": 0,
+            "errors": ["Prognozy zawierają powielone klucze zawodnik/mecz/rynek/data; dopasowanie zatrzymane."],
+        }
     # Forecasts are player-game-market unique. If multiple quote sources exist,
     # each bookmaker is evaluated separately, never pooled as independent data.
     joined = frame.merge(clean, on=["PLAYER_ID", "EVENT_ID", "Market", "GAME_DATE"], how="inner",
