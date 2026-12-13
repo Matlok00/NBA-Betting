@@ -95,6 +95,12 @@ TEAM_ABBR_BY_ESPN_ID = teams_module.TEAM_ABBR_BY_ESPN_ID
 canonical_team_abbr = teams_module.canonical_team_abbr
 canonicalize_team_column = teams_module.canonicalize_team_column
 
+# data_quality imported canonical_team_abbr before teams_module was refreshed above.
+# Reload and rebind it after the provider's canonical normalizer is current.
+if getattr(data_quality_module, "ROSTER_VALIDATION_VERSION", 0) < 3:
+    importlib.reload(data_quality_module)
+validate_player_roster = data_quality_module.validate_player_roster
+
 # Streamlit keeps imported modules in memory across redeploys, so an older engine.projections
 # can survive an update and crash with a signature mismatch. Reload it if it is older than
 # this app expects (no Streamlit calls here: set_page_config must stay the first one).
@@ -348,7 +354,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.52 • Null-Safe Team Identity Normalization")
+st.caption("Build 3.53 • Roster Normalizer Dependency Refresh")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
