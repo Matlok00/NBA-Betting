@@ -7,7 +7,7 @@ import streamlit as st
 from datetime import date
 
 # NBA EDGE ENGINE source adapter — projection MVP sync marker
-NBA_STATS_ADAPTER_VERSION = "espn-gamelog-fallback-v1"
+NBA_STATS_ADAPTER_VERSION = "espn-gamelog-fallback-v2"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/1.1)"}
 ESPN_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
 NBA_SCOREBOARD = "https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json"
@@ -206,6 +206,13 @@ def _parse_espn_gamelog_payload(payload, player_id, player_name, team_abbr, last
                     made, attempted = str(raw).split("-", 1)
                     values[key + "M"] = float(made)
                     values[key + "A"] = float(attempted)
+                elif key == "MIN":
+                    minute_text = str(raw).strip()
+                    if ":" in minute_text:
+                        minute_part, second_part = minute_text.split(":", 1)
+                        values[key] = float(minute_part) + float(second_part) / 60.0
+                    else:
+                        values[key] = float(minute_text.replace(",", ""))
                 elif key:
                     values[key] = float(str(raw).replace(",", ""))
             except (TypeError, ValueError):
