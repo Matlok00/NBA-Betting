@@ -468,3 +468,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Updated the Streamlit module reload gate and CSV import instructions.
 - Tests verify asymmetric odds are preserved and each side's EV uses its own price.
 - This improves historical evaluation correctness; it does not itself establish a positive edge or calibrated probability.
+
+
+## Build 3.39 — Chronological probability-calibration research
+- Historical bookmaker validation now splits each market/bookmaker chronologically: earliest 60% of distinct game dates for Platt logistic calibration, latest 40% for untouched holdout evaluation.
+- Pushes are excluded from binary OVER/UNDER calibration because the modeled probability is conditional on a decisive outcome.
+- Reports training/holdout counts and date boundaries, fitted intercept/slope, raw vs calibrated Brier/log loss/ECE, and Brier improvement.
+- Minimum sample gate is 200 decisive training outcomes and 100 later holdout outcomes per market/bookmaker.
+- The status is always research-only / not deployable. A single split does not establish a stable betting edge, and no live pick is unlocked by this diagnostic.
+- Tests verify chronology and prove that changing holdout outcomes cannot change training-fitted Platt parameters.
