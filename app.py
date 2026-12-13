@@ -10,7 +10,9 @@ import engine.projections as projections_module
 import engine.sources as source_module
 if (not hasattr(source_module, "fetch_espn_player_recent_form")
         or not hasattr(source_module, "fetch_espn_rotation_game_logs")
-        or not hasattr(source_module, "fetch_nba_player_tracking_stats")):
+        or not hasattr(source_module, "fetch_nba_player_tracking_stats")
+        or not hasattr(source_module, "fetch_nba_season_matchups")
+        or not hasattr(source_module, "fetch_nba_playtype_context")):
     importlib.reload(source_module)
 from engine.budget import run_within_budget
 from engine.data_quality import validate_player_roster
@@ -29,6 +31,9 @@ from engine.rotation import estimate_rotation_adjustments
 from engine.model import calculate_edges
 from engine.backtest import walk_forward_backtest, apply_empirical_volatility
 from engine.ranking import build_candidate_shortlist
+from engine.matchups import (
+    summarize_player_defenders, summarize_playtype_matchups, apply_matchup_enrichment
+)
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
                           canonicalize_team_column)
 
@@ -52,6 +57,8 @@ NBA_STATS_SOURCE_VERSION = getattr(source_module, "NBA_STATS_ADAPTER_VERSION", "
 fetch_espn_player_recent_form = getattr(source_module, "fetch_espn_player_recent_form", None)
 fetch_espn_rotation_game_logs = getattr(source_module, "fetch_espn_rotation_game_logs", None)
 fetch_nba_player_tracking_stats = getattr(source_module, "fetch_nba_player_tracking_stats", None)
+fetch_nba_season_matchups = getattr(source_module, "fetch_nba_season_matchups", None)
+fetch_nba_playtype_context = getattr(source_module, "fetch_nba_playtype_context", None)
 
 # ESPN team IDs and abbreviation normalisation live in engine/teams.py. The ID map
 # also repairs older cached slate adapters that omit away_id/home_id.
@@ -262,6 +269,7 @@ def reset_diagnostics():
         "team_data_errors": [], "team_context_meta": {}, "nba_timings": {}, "recent_errors": [],
         "source_errors": [], "player_count": 0, "team_id_count": 0,
         "tracking_meta": {"status": "NOT RUN", "matched_players": 0, "passing_players": 0, "rebounding_players": 0},
+        "matchup_meta": {},
         "player_columns": [], "unresolved_teams": [],
     }
     for key, value in defaults.items():
@@ -269,7 +277,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.12 • Player Tracking • Live-Core Walk-Forward Replay • Matchup Ranking")
+st.caption("Build 3.13 • Direct Defender Matchups • Synergy Play Types • Tracking Engine")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -292,6 +300,9 @@ if st.button("⚡ SKANUJ CAŁĄ KOLEJKĘ",use_container_width=True):
     st.session_state["backtest_metrics"] = pd.DataFrame()
     st.session_state["backtest_meta"] = {}
     st.session_state["bulk_edge_results"] = pd.DataFrame()
+    st.session_state["matchup_meta"] = {}
+    st.session_state["matchup_details"] = pd.DataFrame()
+    st.session_state["matchup_playtype_details"] = pd.DataFrame()
     try:
         st.session_state.games=ensure_slate_team_ids(fetch_espn_slate(game_date.strftime("%Y%m%d")))
         st.session_state.projections=pd.DataFrame()
@@ -356,6 +367,9 @@ if games:
                         st.session_state["backtest_metrics"] = pd.DataFrame()
                         st.session_state["backtest_meta"] = {}
                         st.session_state["bulk_edge_results"] = pd.DataFrame()
+                        st.session_state["matchup_meta"] = {}
+                        st.session_state["matchup_details"] = pd.DataFrame()
+                        st.session_state["matchup_playtype_details"] = pd.DataFrame()
                         team_counts = players.groupby("TEAM_ABBREVIATION")["PLAYER_ID"].nunique().sort_values(ascending=False).to_dict()
                         st.session_state.data_quality = {
                             **roster_quality,
@@ -617,6 +631,9 @@ if games:
                         st.session_state.recent_errors = recent_errors
                         st.session_state.recent_errors.extend(recent_fallback_meta.get("errors", [])[:5])
                         st.session_state.projections=result
+                        st.session_state["matchup_meta"] = {}
+                        st.session_state["matchup_details"] = pd.DataFrame()
+                        st.session_state["matchup_playtype_details"] = pd.DataFrame()
                         st.session_state.source_errors=list(errors or [])
                         if result.empty:
                             st.session_state.source_errors.insert(0,"Pobrano zawodników, ale model nie utworzył projekcji. Najczęstsza przyczyna: brak MIN (średniej minut) lub brak rozpoznanych statystyk.")
@@ -639,7 +656,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.12",
+    "Build: 3.13",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
