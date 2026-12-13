@@ -82,3 +82,29 @@ def test_parser_does_not_use_generic_display_value_as_per_game():
     team, opponent = parse_espn_team_context(payload, "MIA")
     assert "PACE" not in team
     assert "OPP_PTS" not in opponent
+
+
+
+def test_parse_espn_labeled_per_game_values_when_generic_value_is_only_field():
+    payload = {"results": {"stats": {"categories": [{"stats": [
+        {"name": "assistsPerGame", "displayName": "Assists Per Game", "value": 27.4},
+        {"name": "blocksPerGame", "displayName": "Blocks Per Game", "value": 5.2},
+        {"name": "averageFieldGoalsAttempted", "displayName": "Average Field Goals Attempted", "value": 88.1},
+        {"name": "threePointFieldGoalsMadePerGame", "displayName": "3-Point Field Goals Made Per Game", "value": 14.2},
+    ]}]}}}
+    team, opponent = parse_espn_team_context(payload, "BOS")
+    assert team["TEAM_AST"] == pytest.approx(27.4)
+    assert team["TEAM_BLK"] == pytest.approx(5.2)
+    assert team["TEAM_FGA"] == pytest.approx(88.1)
+    assert team["TEAM_FG3M"] == pytest.approx(14.2)
+    assert list(opponent) == ["TEAM_ABBREVIATION"]
+
+
+def test_parse_espn_never_uses_generic_value_without_explicit_rate_label():
+    payload = {"stats": [
+        {"name": "assists", "displayName": "Assists", "value": 700},
+        {"name": "rebounds", "displayName": "Rebounds", "value": 1200},
+    ]}
+    team, opponent = parse_espn_team_context(payload, "NYK")
+    assert "TEAM_AST" not in team
+    assert "TEAM_REB" not in team
