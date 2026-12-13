@@ -9,7 +9,7 @@ import math
 import numpy as np
 import pandas as pd
 
-MARKET_HISTORY_VERSION = 4
+MARKET_HISTORY_VERSION = 5
 
 REQUIRED_LINE_COLUMNS = {
     "PLAYER_ID", "EVENT_ID", "GAME_START_UTC", "CAPTURED_AT_UTC",
@@ -37,10 +37,11 @@ def validate_historical_lines(lines):
                        "errors": ["Brak kolumn: " + ", ".join(missing)]}
 
     frame = lines.copy()
-    frame["PLAYER_ID"] = frame["PLAYER_ID"].fillna("").astype(str).str.strip()
-    frame["EVENT_ID"] = frame["EVENT_ID"].fillna("").astype(str).str.strip()
-    frame["Market"] = frame["Market"].fillna("").astype(str).str.upper().str.strip().str.strip()
-    frame["Bookmaker"] = frame["Bookmaker"].fillna("").astype(str).str.strip()
+    null_tokens = {"", "nan", "none", "null", "<na>", "nat"}
+    for column in ("PLAYER_ID", "EVENT_ID", "Bookmaker"):
+        frame[column] = frame[column].fillna("").astype(str).str.strip()
+        frame.loc[frame[column].str.lower().isin(null_tokens), column] = ""
+    frame["Market"] = frame["Market"].fillna("").astype(str).str.upper().str.strip()
     frame["Line"] = pd.to_numeric(frame["Line"], errors="coerce")
     frame["OverOdds"] = pd.to_numeric(frame["OverOdds"], errors="coerce")
     frame["UnderOdds"] = pd.to_numeric(frame["UnderOdds"], errors="coerce")
@@ -50,9 +51,11 @@ def validate_historical_lines(lines):
     valid = (
         frame["PLAYER_ID"].ne("") & frame["EVENT_ID"].ne("")
         & frame["Bookmaker"].ne("") & frame["Market"].isin(VALID_MARKETS)
-        & frame["Line"].notna() & frame["Line"].ge(0)
-        & frame["OverOdds"].notna() & frame["OverOdds"].gt(1.0) & frame["OverOdds"].le(1000)
-        & frame["UnderOdds"].notna() & frame["UnderOdds"].gt(1.0) & frame["UnderOdds"].le(1000)
+        & frame["Line"].notna() & np.isfinite(frame["Line"]) & frame["Line"].ge(0)
+        & frame["OverOdds"].notna() & np.isfinite(frame["OverOdds"])
+        & frame["OverOdds"].gt(1.0) & frame["OverOdds"].le(1000)
+        & frame["UnderOdds"].notna() & np.isfinite(frame["UnderOdds"])
+        & frame["UnderOdds"].gt(1.0) & frame["UnderOdds"].le(1000)
         & frame["GAME_START_UTC"].notna() & frame["CAPTURED_AT_UTC"].notna()
         & frame["CAPTURED_AT_UTC"].lt(frame["GAME_START_UTC"])
     )
@@ -165,7 +168,7 @@ def evaluate_historical_line_reliability(forecasts, lines, min_forecasts=100, bi
     frame = forecasts.copy()
     frame["PLAYER_ID"] = frame["PLAYER_ID"].fillna("").astype(str).str.strip()
     frame["EVENT_ID"] = frame["EVENT_ID"].fillna("").astype(str).str.strip()
-    frame["Market"] = frame["Market"].astype(str).str.upper()
+    frame["Market"] = frame["Market"].astype(str).str.upper().str.strip()
     if "GAME_DATE" in frame.columns:
         frame["GAME_DATE"] = pd.to_datetime(frame["GAME_DATE"], utc=True, errors="coerce").dt.strftime("%Y-%m-%d")
     else:
