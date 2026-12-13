@@ -517,3 +517,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Market labels are normalized for case and surrounding whitespace; invalid rows are excluded rather than ranked with misleading context scores.
 - Added regression coverage for string booleans, null-like identities, malformed projections, and market normalization.
 - This is a shortlist input-integrity correction; it does not change projection accuracy or create bookmaker lines.
+
+
+## Build 3.47 — Generation observability and fault-injection coverage
+- Generation now stores a structured terminal state: success/failure, last processing stage, exception type/message, retained player count, projection count, and traceback.
+- The diagnostic report exposes the failed stage and retained roster count directly, so an empty-projection failure is no longer represented only by a generic exception line.
+- Added an end-to-end synthetic fault-injection test that forces an AssertionError in the main projection function and verifies the app remains usable, preserves the fetched roster count, and surfaces the correct stage and traceback.
+- This improves diagnosis and test coverage; it does not claim that the live provider failure has already been fixed.
