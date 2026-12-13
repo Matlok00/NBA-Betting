@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.23
+# NBA EDGE ENGINE — Build 3.24
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -351,3 +351,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - App stores the raw PBP opponent-totals frame separately from merged team statistics so the provenance of this profile is not blurred by NBA Stats/ESPN fallback merges.
 - New UI table can filter by defensive market and shows per-game allowance, pace-normalized allowance, league baseline, raw deviation, shrunk factor and sample reliability.
 - **Critical scope:** PBP Stats season totals are a current-season snapshot without a verified historical as-of date. This profile is descriptive only, is not attached to the primary projection, is excluded from historical backtests, and cannot be treated as a historical matchup fact.
+
+
+## Build 3.24 — Market-specific defensive ranking
+- Adds opponent defensive rank and league percentile separately for each statistical market.
+- The rank is ordered by opponent allowance (rank 1 allows the most); it is not a ranking of overall defensive quality.
+- WEAKNESS/STRENGTH labels are emitted only when at least 20 teams have valid coverage for that market. Smaller samples are labelled AVERAGE / LIMITED LEAGUE COVERAGE.
+- Ranking remains descriptive current-season snapshot data, not a historical as-of measure, projection input or backtest feature.
