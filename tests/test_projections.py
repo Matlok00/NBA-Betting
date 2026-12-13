@@ -73,6 +73,29 @@ def test_pace_and_matchup_factors_apply_when_team_tables_are_supplied():
     assert with_data["Projection"] > without["Projection"]
 
 
+def test_pbp_team_context_marks_market_specific_gaps_without_claiming_pace_missing():
+    recent, _ = match_recent_to_espn(espn_players(), nba_recent())
+    pbp_opponent = pd.DataFrame([
+        {"TEAM_ABBREVIATION": "DEN", "OPP_PTS": 112.0, "DEF_RATING": 110.0}
+    ])
+    result = build_player_projections(
+        espn_players(),
+        recent_stats_5=recent,
+        recent_stats_10=recent,
+        team_stats=team_stats(),
+        opponent_stats=pbp_opponent,
+        opponent_by_team={"LAL": "DEN"},
+    )
+    pts = result[result["Market"] == "PTS"].iloc[0]
+    reb = result[result["Market"] == "REB"].iloc[0]
+    assert pts["Pace status"] in ("APPLIED", "NEUTRAL")
+    assert pts["Matchup status"] == "APPLIED"
+    assert reb["Pace status"] in ("APPLIED", "NEUTRAL")
+    assert reb["Matchup status"] == "NO DATA"
+    assert reb["Projection quality"] == "PARTIAL — MARKET MATCHUP DATA MISSING"
+    assert "PACE DATA MISSING" not in reb["Projection quality"]
+
+
 def test_stingy_defense_lowers_the_projection():
     recent, _ = match_recent_to_espn(espn_players(), nba_recent())
     common = dict(recent_stats_10=recent, recent_stats_5=recent, team_stats=team_stats(),
