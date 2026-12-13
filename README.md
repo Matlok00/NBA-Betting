@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.27
+# NBA EDGE ENGINE — Build 3.28
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -380,3 +380,10 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Emits `DEFENSE WORSENING`, `DEFENSE IMPROVING`, or `STABLE` only when both recent and season samples pass their independent coverage gates.
 - Trend is based on the raw recent factor versus season factor, with a ±0.04 factor threshold. It is descriptive, not a causal estimate.
 - Adds trend delta and label to the historical matchup table and projection context. Main projection, probability, fair line, shortlist and backtest remain unchanged.
+
+
+## Build 3.28 — Opportunity shadow validation gate
+- Potential assists and rebound chances remain visible with sample, conversion source, projected opportunity volume and context-adjusted opportunity projection.
+- Opportunity-derived AST/REB values are now a separate **shadow projection**. They no longer change the primary projection, fair line, or downstream probabilities/shortlist.
+- The previous blend weight is retained only as a research-weight diagnostic; applied tracking blend is explicitly 0%.
+- Promotion into the primary model requires walk-forward, out-of-sample evidence of incremental accuracy by market and sample-size tier.
