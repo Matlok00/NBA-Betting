@@ -25,6 +25,7 @@ fetch_espn_injuries = injury_module.fetch_espn_injuries
 reconcile_injury_sources = injury_module.reconcile_injury_sources
 from engine.players import match_recent_to_espn
 from engine.rotation import estimate_rotation_adjustments
+from engine.model import calculate_edges
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
                           canonicalize_team_column)
 
@@ -888,6 +889,59 @@ elif games:
     st.info("Terminarz jest gotowy. Kliknij „Generuj projekcje”, aby pobrać dane zawodników.")
 else:
     st.info("Kliknij „Skanuj całą kolejkę”, aby pobrać mecze na wybrany dzień.")
+
+if not st.session_state.get("projections", pd.DataFrame()).empty:
+    edge_pool = st.session_state["projections"].copy()
+    if "Eligible" in edge_pool.columns:
+        edge_pool = edge_pool[edge_pool["Eligible"] == True]
+    st.divider()
+    st.subheader("Kalkulator linii i kursu — Player Props")
+    st.caption("Wpisz rzeczywistą linię i kurs z bukmachera. Silnik nie pobiera ich automatycznie. Wynik jest wstępny, ponieważ zmienność nie przeszła jeszcze walidacji out-of-sample.")
+    player_options = edge_pool[["Player", "Team", "Opponent"]].drop_duplicates()
+    player_options["Choice"] = player_options.apply(
+        lambda x: f'{x["Player"]} ({x["Team"]}) vs {x["Opponent"]}', axis=1
+    )
+    choice_map = dict(zip(player_options["Choice"], player_options["Player"]))
+    with st.form("edge_calculator_form"):
+        selected_choice = st.selectbox("Zawodnik", list(choice_map))
+        selected_player = choice_map[selected_choice]
+        player_markets = edge_pool[edge_pool["Player"] == selected_player]
+        market_options = sorted(player_markets["Market"].dropna().unique().tolist())
+        selected_market = st.selectbox("Rynek", market_options)
+        projection_row = player_markets[player_markets["Market"] == selected_market].iloc[0]
+        side = st.selectbox("Strona", ["OVER", "UNDER"])
+        default_line = projection_row.get("Fair line")
+        default_line = float(default_line) if pd.notna(default_line) else round(float(projection_row["Projection"]) * 2) / 2
+        bookmaker_line = st.number_input("Linia bukmachera", value=default_line, step=0.5)
+        bookmaker_odds = st.number_input("Kurs dziesiętny", min_value=1.01, value=1.90, step=0.01)
+        submitted_edge = st.form_submit_button("OBLICZ PRAWDOPODOBIEŃSTWO I EV", use_container_width=True)
+    if submitted_edge:
+        sd_value = pd.to_numeric(pd.Series([projection_row.get("Estimated SD")]), errors="coerce").iloc[0]
+        if pd.isna(sd_value) or float(sd_value) <= 0:
+            st.warning("Brak wiarygodnej zmienności dla tego rynku. Nie wyliczam prawdopodobieństwa ani EV.")
+        else:
+            edge_input = pd.DataFrame([{
+                "Player": projection_row["Player"], "Team": projection_row["Team"],
+                "Opponent": projection_row["Opponent"], "Market": selected_market,
+                "Side": side, "Line": bookmaker_line, "Odds": bookmaker_odds,
+                "Projection": float(projection_row["Projection"]), "StdDev": float(sd_value),
+                "Volatility status": projection_row.get("Volatility status", "NOT CALIBRATED"),
+                "Data status": projection_row.get("Data status", "NO DATA"),
+            }])
+            try:
+                edge_result = calculate_edges(edge_input).iloc[0]
+                win_key = "Over win probability" if side == "OVER" else "Under win probability"
+                e1, e2, e3, e4 = st.columns(4)
+                e1.metric("Szansa wygranej modelu", f'{edge_result[win_key] * 100:.1f}%')
+                e2.metric("Kurs fair", f'{edge_result["Fair odds"]:.2f}')
+                e3.metric("EV / 1 jednostkę", f'{edge_result["EV / 1u"] * 100:.1f}%')
+                e4.metric("Push", f'{edge_result["Push probability"] * 100:.1f}%')
+                st.write(f'**Edge vs surowe implied odds:** {edge_result["Edge (pp)"]:+.1f} pp')
+                st.caption("Rozkład: " + str(edge_result["Distribution"]) + " · status: " + str(edge_result["Probability status"]))
+                st.caption("EV uwzględnia zwrot przy pushu. Edge jest porównany z surowym prawdopodobieństwem implied i nie usuwa marży bukmachera.")
+                st.warning("To nie jest zatwierdzony typ. Dopóki SD nie zostanie skalibrowane na rzeczywistych danych historycznych, prawdopodobieństwo i EV są eksperymentalne.")
+            except Exception as exc:
+                st.error("Nie udało się policzyć wartości: " + str(exc))
 
 st.caption("Dane ESPN są pobierane osobno dla drużyn i zawodników. Brak danych nie jest zastępowany szacunkami. Projekcje nie są jeszcze skalibrowanymi prawdopodobieństwami.")
 
