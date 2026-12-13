@@ -32,6 +32,7 @@ def build_rolling_archetype_defense_profile(
     game_logs, roster, as_of_date, window_games=DEFAULT_WINDOW_GAMES,
     min_team_games=MIN_WINDOW_GAMES, min_players=MIN_PLAYERS,
     min_classification_games=5,
+    min_baseline_opponents=MIN_BASELINE_OPPONENTS,
 ):
     """Build opponent × archetype profile over each opponent's last N games.
 
@@ -65,7 +66,9 @@ def build_rolling_archetype_defense_profile(
         window_games = int(window_games)
         min_team_games = int(min_team_games)
         min_players = int(min_players)
-        if window_games < 1 or min_team_games < 1 or min_players < 1:
+        min_baseline_opponents = int(min_baseline_opponents)
+        if (window_games < 1 or min_team_games < 1 or min_players < 1
+                or min_baseline_opponents < 1):
             raise ValueError
     except (TypeError, ValueError):
         empty_meta["status"] = "INVALID CONFIGURATION"
@@ -153,7 +156,7 @@ def build_rolling_archetype_defense_profile(
         player_ids = int(recent_player_logs["PLAYER_ID"].nunique())
         baseline_n = int(baseline_opponents.get(archetype, 0))
         enough_matchup = games >= min_team_games and player_ids >= min_players
-        enough_baseline = baseline_n >= MIN_BASELINE_OPPONENTS
+        enough_baseline = baseline_n >= min_baseline_opponents
         row = {
             "Opponent": opponent,
             "Archetype": archetype,
@@ -171,7 +174,7 @@ def build_rolling_archetype_defense_profile(
             "Sample reliability": round(
                 min(1.0, games / float(window_games))
                 * min(1.0, player_ids / float(min_players))
-                * min(1.0, baseline_n / float(MIN_BASELINE_OPPONENTS)), 3
+                * min(1.0, baseline_n / float(min_baseline_opponents)), 3
             ),
         }
         baseline = league.loc[archetype]
@@ -202,7 +205,7 @@ def build_rolling_archetype_defense_profile(
         "window_games": window_games,
         "min_team_games": min_team_games,
         "min_players": min_players,
-        "min_baseline_opponents": MIN_BASELINE_OPPONENTS,
+        "min_baseline_opponents": min_baseline_opponents,
         "baseline_opponents_by_archetype": {
             str(k): int(v) for k, v in baseline_opponents.items()
         },
