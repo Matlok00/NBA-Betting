@@ -51,7 +51,7 @@ from engine.defensive_profiles import (
     attach_archetype_defense_context, MARKET_MAP
 )
 import engine.rolling_defense as rolling_defense_module
-if getattr(rolling_defense_module, "ROLLING_DEFENSE_VERSION", 0) < 1:
+if getattr(rolling_defense_module, "ROLLING_DEFENSE_VERSION", 0) < 3:
     importlib.reload(rolling_defense_module)
 build_rolling_archetype_defense_profile = rolling_defense_module.build_rolling_archetype_defense_profile
 attach_rolling_archetype_defense_context = rolling_defense_module.attach_rolling_archetype_defense_context
