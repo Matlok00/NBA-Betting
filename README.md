@@ -494,3 +494,11 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - This is an independent safety boundary: callers cannot obtain a manual-review candidate merely by bypassing the bulk calculation function and supplying optimistic edge/EV fields.
 - Regression tests cover missing identity, unsupported markets, invalid sides, negative projections, missing lines, invalid SD, rejected calculation status and odds at/below 1.00.
 - This prevents malformed inputs from being promoted; it does not improve or certify projection accuracy.
+
+
+## Build 3.43 — historical line archive integrity
+- Historical bookmaker-line imports now reject literal null identifier tokens (`nan`, `none`, `null`, `<na>`, `nat`) as well as actual nulls.
+- Lines and both sides of decimal odds must be finite; infinite numeric values cannot pass archive validation.
+- Forecast market names are normalized for case and surrounding whitespace before exact joins.
+- Added regression coverage for null-like identifiers, infinite lines/odds and market normalization.
+- This hardens archive matching and research metrics; it does not create missing historical data or certify probability calibration.
