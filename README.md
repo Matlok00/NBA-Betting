@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.24
+# NBA EDGE ENGINE — Build 3.25
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -358,3 +358,11 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - The rank is ordered by opponent allowance (rank 1 allows the most); it is not a ranking of overall defensive quality.
 - WEAKNESS/STRENGTH labels are emitted only when at least 20 teams have valid coverage for that market. Smaller samples are labelled AVERAGE / LIMITED LEAGUE COVERAGE.
 - Ranking remains descriptive current-season snapshot data, not a historical as-of measure, projection input or backtest feature.
+
+
+## Build 3.25 — Rolling historical matchup defense
+- Adds `engine/rolling_defense.py`: opponent × player-archetype defensive profiles over each opponent's last N distinct games (default 10).
+- Strictly excludes all game logs on/after the target slate date before role classification and matchup aggregation; reports excluded future rows and window start/end dates.
+- Uses per-player-game rates aggregated by opponent-game and archetype, with league-relative factors, sample shrinkage, minimum 5 historical opponent-games and 3 observed players.
+- Attaches recent market factors to projections as separate diagnostic columns only. Primary projection, fair line, model probability, shortlist ranking and historical backtests remain unchanged.
+- Scope is explicit: current slate roster players only, not full-team totals. The window is the last N games present in the fetched sample; missing historical player logs can reduce coverage and must be inspected.
