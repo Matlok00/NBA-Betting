@@ -222,6 +222,8 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
                 reasons.append("AVAILABILITY NOT CONFIRMED")
             if row.get("Projection quality") != "CONTEXTUAL — TRACKING NOT AVAILABLE":
                 reasons.append("PROJECTION DATA INCOMPLETE")
+            if row.get("Minutes confidence") != "HIGH — SEASON + L10":
+                reasons.append("MINUTES CONFIDENCE NOT HIGH")
             if str(row.get("Absent teammates", "")).strip():
                 reasons.append("ROTATION IMPACT NOT MODELED")
             tier = ("SHORTLIST ONLY — " + " · ".join(reasons)
