@@ -477,3 +477,4 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Minimum sample gate is 200 decisive training outcomes and 100 later holdout outcomes per market/bookmaker.
 - The status is always research-only / not deployable. A single split does not establish a stable betting edge, and no live pick is unlocked by this diagnostic.
 - Tests verify chronology and prove that changing holdout outcomes cannot change training-fitted Platt parameters.
+- Additional anti-concentration gate: training must span at least 20 distinct game dates and the holdout at least 10 later dates, not merely meet row counts.
