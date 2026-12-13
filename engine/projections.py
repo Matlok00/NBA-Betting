@@ -8,7 +8,7 @@ import pandas as pd
 
 from .minutes import project_minutes
 
-PROJECTION_API_VERSION = 16
+PROJECTION_API_VERSION = 17
 
 MARKETS = ["PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK", "PRA", "PR", "PA"]
 MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M", "FGA": "FGA", "STL": "STL", "BLK": "BLK"}
@@ -335,6 +335,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
             "Minutes sample games": minute_model["sample_games"],
             "Minutes season games": minute_model["season_games"],
             "Minutes confidence": minute_model["confidence"],
+            "Minutes input quality": minute_model.get("input_quality", "NO DATA"),
             "Minutes role signal": minute_model["role_signal"],
             "L5-L10 minutes gap": minute_model["l5_l10_gap"],
             "Injury minutes adjustment": minute_model["injury_adjustment_minutes"],
