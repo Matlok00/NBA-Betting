@@ -84,10 +84,11 @@ def classify_pick_candidates(edge_results, min_odds=MIN_ODDS,
         if not blockers:
             decision = "PICK CANDIDATE — MANUAL REVIEW"
             reasons.append("wszystkie bramki jakości przeszły; wymagany przegląd ręczny")
-        elif odds is not None and edge is not None and edge > 0:
-            decision = "WATCHLIST — NOT A PICK"
-        else:
+        elif (odds is None or odds < float(min_odds)
+              or edge is None or edge <= 0 or ev is None or ev <= 0):
             decision = "NO BET"
+        else:
+            decision = "WATCHLIST — NOT A PICK"
 
         rows.append({
             "Pick decision": decision,
