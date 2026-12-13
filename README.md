@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.21
+# NBA EDGE ENGINE — Build 3.23
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -342,3 +342,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Composite PRA/PR/PA shadow projections are sums of the corresponding component shadow projections.
 - Position defense profiles now apply strict exclusive `GAME_DATE < slate_date` filtering, matching the archetype profile's no-future-data rule. If the date column is absent, the as-of profile is rejected rather than silently using potentially future rows.
 - The model uses current ESPN roster positions applied to historical player logs and partial-roster samples; it is not full-team positional tracking or a causal defensive matchup measure.
+
+
+## Build 3.23 — Full-team defensive profile
+- Adds `engine/team_defense_profiles.py`, which transforms PBP Stats `Type=Opponent` totals into a full-team, market-by-market defensive profile.
+- Requires provider `GamesPlayed` (minimum 10) and valid pace. Uses opponent possession pace where available, normalizes allowed rates to league pace, compares each defense with the league baseline and reports raw plus sample-shrunk factors.
+- Covers points, rebounds, assists, 3PM/3PA, FGA, steals, blocks, turnovers, offensive/defensive rebounds, free throws, putback points and second-chance points when provider fields are available.
+- App stores the raw PBP opponent-totals frame separately from merged team statistics so the provenance of this profile is not blurred by NBA Stats/ESPN fallback merges.
+- New UI table can filter by defensive market and shows per-game allowance, pace-normalized allowance, league baseline, raw deviation, shrunk factor and sample reliability.
+- **Critical scope:** PBP Stats season totals are a current-season snapshot without a verified historical as-of date. This profile is descriptive only, is not attached to the primary projection, is excluded from historical backtests, and cannot be treated as a historical matchup fact.
