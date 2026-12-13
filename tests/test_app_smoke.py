@@ -305,7 +305,9 @@ def test_app_runs_advanced_direct_matchup_and_synergy_enrichment(patched):
     assert not at.exception, [e.value for e in at.exception]
     after = at.session_state["projections"]
     pts = after[(after["Player"] == "Austin Reaves") & (after["Market"] == "PTS")].iloc[0]
-    assert pts["Projection"] > before_pts
+    assert pts["Projection"] > before_pts, (
+        f"before={before_pts}, row={pts.to_dict()}, meta={at.session_state.get('matchup_meta')}"
+    )
     assert pts["Historical top defender"] == "Aaron Gordon"
     assert pts["Playtype matchup factor"] > 1.0
     assert at.session_state["matchup_meta"]["defender_players"] == 1
