@@ -55,6 +55,7 @@ if getattr(rolling_defense_module, "ROLLING_DEFENSE_VERSION", 0) < 1:
     importlib.reload(rolling_defense_module)
 build_rolling_archetype_defense_profile = rolling_defense_module.build_rolling_archetype_defense_profile
 attach_rolling_archetype_defense_context = rolling_defense_module.attach_rolling_archetype_defense_context
+attach_defensive_trend_context = rolling_defense_module.attach_defensive_trend_context
 import engine.team_defense_profiles as team_defense_profiles_module
 if getattr(team_defense_profiles_module, "TEAM_DEFENSE_PROFILE_VERSION", 0) < 2:
     importlib.reload(team_defense_profiles_module)
@@ -315,7 +316,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.26 • Rolling Defense Coverage Gate")
+st.caption("Build 3.27 • Defensive Trend Comparison")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -785,7 +786,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.26",
+    "Build: 3.27",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -1225,6 +1226,9 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                 enriched_positions = attach_rolling_archetype_defense_context(
                     enriched_positions, roster_with_roles, rolling_profile
                 )
+                enriched_positions = attach_defensive_trend_context(
+                    enriched_positions, rolling_profile, archetype_profile
+                )
                 st.session_state["rolling_defense_profile"] = rolling_profile
                 st.session_state["rolling_defense_meta"] = {
                     **rolling_meta, "fetch": position_fetch_meta,
@@ -1315,6 +1319,8 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                         f"Recent league {rolling_market}/player-game",
                         f"Recent {rolling_market} raw factor",
                         f"Recent {rolling_market} shrunk factor",
+                        f"Defensive trend {rolling_market} delta",
+                        f"Defensive trend {rolling_market} label",
                     ]].copy()
                     st.dataframe(show.round(3), use_container_width=True, hide_index=True)
             if rolling_meta.get("errors"):
