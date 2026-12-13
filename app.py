@@ -12,7 +12,8 @@ if not hasattr(source_module, "fetch_espn_player_recent_form"):
     importlib.reload(source_module)
 from engine.budget import run_within_budget
 from engine.injuries import apply_availability, fetch_espn_injuries
-from engine.players import match_recent_to_espn\nfrom engine.rotation import estimate_rotation_adjustments
+from engine.players import match_recent_to_espn
+from engine.rotation import estimate_rotation_adjustments
 from engine.teams import ESPN_TEAM_IDS, canonical_team_abbr, canonicalize_team_column
 
 # Streamlit keeps imported modules in memory across redeploys, so an older engine.projections
@@ -31,7 +32,8 @@ season_for_date = getattr(source_module, "season_for_date", None)
 # Total time the scan waits for all NBA Stats tables together (they run in parallel).
 NBA_STATS_BUDGET_SECONDS = 45
 NBA_STATS_SOURCE_VERSION = getattr(source_module, "NBA_STATS_ADAPTER_VERSION", "UNKNOWN")
-fetch_espn_player_recent_form = getattr(source_module, "fetch_espn_player_recent_form", None)\nfetch_espn_rotation_game_logs = getattr(source_module, "fetch_espn_rotation_game_logs", None)
+fetch_espn_player_recent_form = getattr(source_module, "fetch_espn_player_recent_form", None)
+fetch_espn_rotation_game_logs = getattr(source_module, "fetch_espn_rotation_game_logs", None)
 
 # ESPN team IDs and abbreviation normalisation live in engine/teams.py. The ID map
 # also repairs older cached slate adapters that omit away_id/home_id.
@@ -605,7 +607,11 @@ if not projections.empty:
                     "Minutes confidence": "Wiarygodność prognozy minut na podstawie wielkości próby",
                     "Minutes role signal": "Sygnał zmiany roli na podstawie trendu minut",
                     "L5-L10 minutes gap": "Różnica średnich minut L5 i L10",
-                    "Injury minutes adjustment": "Korekta minut z absencji na podstawie historii rotacji",\n                    "Rotation adjustment status": "Status historycznej korekty rotacji",\n                    "Rotation evidence": "Liczba historycznych meczów z nieobecnością i obecnością kolegi",\n                    "Rotation OUT teammates": "Potwierdzeni nieobecni koledzy wykorzystani w analizie",\n                    "Rotation method": "Metoda szacowania redystrybucji minut",
+                    "Injury minutes adjustment": "Korekta minut z absencji na podstawie historii rotacji",
+                    "Rotation adjustment status": "Status historycznej korekty rotacji",
+                    "Rotation evidence": "Liczba historycznych meczów z nieobecnością i obecnością kolegi",
+                    "Rotation OUT teammates": "Potwierdzeni nieobecni koledzy wykorzystani w analizie",
+                    "Rotation method": "Metoda szacowania redystrybucji minut",
                     "Minutes method": "Metoda obliczania minut",
                     "Rotation opportunity status": "Ocena okazji rotacyjnej po absencjach",
                     "Observed minutes uplift vs season": "Zaobserwowany wzrost minut względem sezonu",
