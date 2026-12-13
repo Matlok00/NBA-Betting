@@ -5,6 +5,8 @@ GS; NBA Stats: WAS, UTA, NOP, NYK, SAS, GSW). Everything in the app is
 normalised to the NBA Stats style so that frames from both sources can be joined.
 """
 
+TEAM_NORMALIZATION_VERSION = 2
+
 # ESPN team IDs are stable.
 ESPN_TEAM_IDS = {
     "ATL": "1", "BOS": "2", "BKN": "17", "CHA": "30", "CHI": "4", "CLE": "5",
@@ -35,13 +37,31 @@ def canonical_team_abbr(value):
     return TEAM_ALIASES.get(abbr, abbr)
 
 
+def _coalesce_duplicate_columns(frame):
+    """Collapse duplicate labels, keeping the first non-null value per row."""
+    import pandas as pd
+
+    if frame is None:
+        return pd.DataFrame()
+    if not frame.columns.duplicated().any():
+        return frame.copy()
+    data = {}
+    for label in dict.fromkeys(frame.columns):
+        positions = [i for i, current in enumerate(frame.columns) if current == label]
+        values = frame.iloc[:, positions[0]].copy()
+        for position in positions[1:]:
+            values = values.where(values.notna(), frame.iloc[:, position])
+        data[label] = values
+    return pd.DataFrame(data, index=frame.index)
+
+
 def canonicalize_team_column(frame, column="TEAM_ABBREVIATION"):
-    """Return a copy of ``frame`` with ``column`` normalised; None -> empty frame."""
+    """Return a deduplicated copy with canonical team abbreviations; None -> empty."""
     if frame is None:
         import pandas as pd
         return pd.DataFrame()
-    if frame.empty or column not in frame.columns:
-        return frame
-    out = frame.copy()
+    out = _coalesce_duplicate_columns(frame)
+    if out.empty or column not in out.columns:
+        return out
     out[column] = out[column].map(canonical_team_abbr)
     return out
