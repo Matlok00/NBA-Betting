@@ -200,3 +200,22 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - The calculator refuses markets with no usable SD and labels all unvalidated volatility inputs as NOT CALIBRATED. The displayed EV and edge are exploratory, not a betting recommendation. Edge is measured against raw implied probability and does not remove bookmaker margin.
 - Offline unit tests cover Poisson and negative-binomial selection, integer-line pushes, half-point lines, composite approximation labels, invalid inputs, expected-value accounting and sorting.
 - This is a probability-calculation layer, not a proof of predictive edge. The current projection SD values are still proxies until a chronological out-of-sample calibration is completed on real historical game logs.
+
+
+## Build 3.8 — chronological walk-forward validation
+- ESPN player game-log parser now exposes per-game PTS, REB, AST, STL, BLK, FGA, FG3M, FG3A, FTM and FTA alongside minutes, event ID, date and opponent.
+- Added an expanding-history walk-forward baseline. Each forecast uses only that player's games strictly earlier than the target date.
+- PRA, PR and PA are built from paired game outcomes, preserving the observed within-game covariance rather than summing independent component variances.
+- Volatility scaling uses only out-of-sample residuals from dates earlier than the target forecast. Same-date outcomes are added to calibration only after all forecasts for that date are complete.
+- Reports N, MAE, RMSE, bias, 80%/90% interval coverage, mean predictive SD and calibration sample coverage by market.
+- App provides a manual action to fetch current-season ESPN game logs and run the historical validation. Source timeouts and missing history remain explicit.
+- Synthetic tests cover future-data leakage, same-date leakage, paired composite outcomes and prior-only calibration.
+- This validates a historical baseline and interval scale. It does not establish bookmaker edge or expected betting profit.
+
+## Build 3.9 — explainable matchup shortlist and bulk line comparison
+- Adds a 10-candidate shortlist for eligible player markets, prioritizing minute confidence, projection quality, pace and opponent team-level matchup factors.
+- Each candidate includes the exact model inputs/reasons used in its ranking and a directional matchup signal. This signal is not a bet recommendation.
+- Adds a bulk editor for real bookmaker lines, odds and OVER/UNDER selection. The engine calculates win probability, push, fair odds, raw edge and EV for every completed row.
+- Candidate shortlist excludes ineligible players and composite markets, for which a validated joint distribution is not yet available.
+- No bookmaker lines/odds are invented or auto-filled. A missing line remains missing.
+- All probability/EV outputs remain explicitly experimental until the OOS backtest supports calibrated volatility on real game-log data.
