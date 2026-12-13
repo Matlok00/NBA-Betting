@@ -1794,6 +1794,17 @@ else:
             st.caption("Brier, log loss i ECE oceniają kształt rozkładu na progach wyznaczonych z projekcji i SD, bez użycia wyniku meczu do wyboru linii. To diagnostyka OOS, a NIE kalibracja na historycznych liniach Betclic ani podstawa do zatwierdzenia typu.")
         st.markdown("**Walidacja na rzeczywistych historycznych liniach bukmacherskich + test kalibracji OOS**")
         st.caption("CSV musi zawierać PLAYER_ID, EVENT_ID, GAME_START_UTC, CAPTURED_AT_UTC, Market, Line, OverOdds, UnderOdds i Bookmaker. CAPTURED_AT_UTC musi być wcześniejszy niż rozpoczęcie meczu. Przy wielu snapshotach silnik wybiera ostatni kurs przedmeczowy dla danego bukmachera i rynku. Dodatkowo wykonuje chronologiczny podział 60/40: Platt jest dopasowywany wyłącznie na wcześniejszych datach, a wynik oceniany na późniejszym holdoucie. Wymagane minimum: 200 obserwacji treningowych i 100 holdout na rynek/bukmachera. Wynik pozostaje badawczy i nie odblokowuje typów.")
+        historical_template_columns = [
+            "PLAYER_ID", "EVENT_ID", "GAME_START_UTC", "CAPTURED_AT_UTC",
+            "Market", "Line", "OverOdds", "UnderOdds", "Bookmaker",
+        ]
+        st.download_button(
+            "POBIERZ PUSTY SZABLON ARCHIWUM LINII CSV",
+            data=pd.DataFrame(columns=historical_template_columns).to_csv(index=False).encode("utf-8-sig"),
+            file_name="nba_edge_historical_bookmaker_lines_template.csv",
+            mime="text/csv", use_container_width=True,
+            key="download_historical_lines_template",
+        )
         historical_lines_file = st.file_uploader(
             "Importuj archiwum linii przedmeczowych CSV",
             type=["csv"], key="historical_bookmaker_lines_csv"
