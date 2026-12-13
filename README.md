@@ -538,3 +538,8 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Preserves the same active-window rule: a player is treated as a likely active teammate only when observed both before and after the target game within the configured window.
 - Added regression coverage for the active-window behavior and a module version guard so Streamlit cannot keep the older in-memory rotation implementation after redeploy.
 - This reduces CPU work for rotation history; it does not change the conservative, non-causal interpretation of historical non-appearances.
+
+
+### Build 3.49 follow-up — strict next-date boundary
+- A randomized equivalence check exposed an edge case in the new date index: a same-day appearance could be mistaken for the next appearance. The index now uses a strict upper-bound search for the next later date, preserving the original positive-time-difference rule.
+- Added a regression test with a second same-day event to prevent the boundary case from returning.
