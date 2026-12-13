@@ -52,7 +52,7 @@ def test_invalid_negative_and_over_48_minute_inputs_are_ignored():
         season_games=20, recent10_games=10, recent5_games=5
     )
     assert result["projected_minutes"] == 34.0
-    assert result["recent_weight_pct"] == 0.0
+    assert result["recent_weight_pct"] == 100.0
     assert result["confidence"] == "LIMITED — RECENT ONLY"
     assert result["input_quality"] == "PARTIAL — INVALID MINUTES IGNORED: season, L5"
 
