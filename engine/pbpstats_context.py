@@ -14,8 +14,9 @@ import streamlit as st
 
 from .teams import canonical_team_abbr
 
+PBPSTATS_CONTEXT_VERSION = 2
 API_URL = "https://api.pbpstats.com/get-pace-efficiency-summary/nba"
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.15)"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.17)"}
 
 
 def _number(value):
