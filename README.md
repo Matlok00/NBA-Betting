@@ -294,3 +294,15 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - NBA Stats and ESPN retain precedence; PBP Stats fills missing opponent-market columns only.
 - Diagnostics expose received teams, provider columns, recognised fields, resulting market columns, errors and per-market team coverage.
 - PBP Stats is play-by-play-derived, not independent ground truth. The live schema and market coverage must be confirmed from the next Streamlit diagnostic report. Offline tests validate parser behavior against synthetic payloads, not the live endpoint.
+
+
+## Build 3.18 — ESPN position-specific defensive profile
+- The ESPN roster adapter now retains each player's explicit current roster position (PG/SG/SF/PF/C where recognised).
+- Added a position-defense module that joins the existing ESPN historical player game logs to current roster positions and opponent teams.
+- Player box-score stats are summed by opponent × position × game, then averaged across team-games. Supported markets: PTS, REB, AST, 3PM, FGA, STL and BLK.
+- Each opponent/position profile includes team-games, player-games, distinct players, allowed rates and a same-sample position baseline.
+- A profile is labelled SUFFICIENT SLATE SAMPLE only with at least five opponent team-games and three distinct players. Smaller samples remain visible as INSUFFICIENT SAMPLE.
+- The UI adds a separate manual action to fetch historical logs for the current slate rosters and inspect position-specific defensive profiles. Fetch status, timeouts, profile coverage and errors are reported.
+- Position context is attached to projection rows for inspection and CSV export, but **does not change projections or shortlist scores** in this build.
+- Important scope limitation: the sample contains players on the current slate rosters only, not all 30 NBA teams. Historical logs are grouped using each player's current ESPN roster position, not a reconstructed position for each past game. It is therefore a directional, sample-limited context layer, not a complete league-wide Defense-vs-Position metric.
+- Offline tests cover position normalization, game-level aggregation, minimum sample gates, projection attachment and the app workflow. They do not prove live ESPN endpoint availability or predictive value.
