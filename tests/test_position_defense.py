@@ -83,3 +83,25 @@ def test_position_profile_is_per_player_game_not_partial_roster_team_total():
     assert atl_center["Players"] == 24
     assert 10 <= atl_center["Observed REB/player-game"] <= 12
     assert "not full team totals" in meta["sample_scope"]
+
+
+
+def test_position_profile_excludes_target_date_and_future_games():
+    roster, logs = sample_inputs()
+    logs["GAME_DATE"] = "2026-12-10"
+    logs.loc[logs["EVENT_ID"].str.endswith("-6"), "GAME_DATE"] = "2026-12-13"
+    profile, meta = build_position_defense_profile(
+        logs, roster, as_of_date="2026-12-13"
+    )
+    den = profile[(profile["Opponent"] == "DEN") & (profile["Position"] == "C")].iloc[0]
+    assert den["Team-games"] == 5
+    assert meta["as_of_date_exclusive"] == "2026-12-13"
+
+
+def test_position_profile_requires_game_date_for_as_of_filter():
+    roster, logs = sample_inputs()
+    profile, meta = build_position_defense_profile(
+        logs, roster, as_of_date="2026-12-13"
+    )
+    assert profile.empty
+    assert "GAME_DATE required" in meta["errors"][0]
