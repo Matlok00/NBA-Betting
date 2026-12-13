@@ -9,6 +9,7 @@ import math
 import numpy as np
 import pandas as pd
 
+COUNT_MARKETS = {"PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK"}
 COMPOSITE_MARKETS = {"PRA", "PR", "PA"}
 REQUIRED = ["Player", "Team", "Opponent", "Market", "Side", "Line", "Odds", "Projection", "StdDev"]
 
@@ -58,11 +59,22 @@ def outcome_probabilities(market, projection, stddev, line):
         raise ValueError("Projekcja, SD i linia muszą być skończone.")
     if projection < 0 or stddev <= 0:
         raise ValueError("Projekcja musi być nieujemna, a SD dodatnie.")
-    if str(market).upper().strip() in COMPOSITE_MARKETS:
-        # Composite stats are correlated sums; do not assume independent components.
-        over = 1.0 - _normal_cdf((line + 0.5 - projection) / stddev)
-        return {"Over win probability": over, "Under win probability": 1.0 - over,
-                "Push probability": 0.0, "Distribution": "NORMAL APPROXIMATION — COMPOSITE"}
+    market = str(market).upper().strip()
+    if market not in COUNT_MARKETS and market not in COMPOSITE_MARKETS:
+        raise ValueError(f"Nieobsługiwany rynek: {market}")
+    if market in COMPOSITE_MARKETS:
+        # Continuity-corrected normal approximation. For whole-number lines,
+        # the interval around the integer is an explicit push bucket.
+        under_boundary = math.ceil(line) - 0.5
+        over_boundary = math.floor(line) + 0.5
+        under = _normal_cdf((under_boundary - projection) / stddev)
+        over = 1.0 - _normal_cdf((over_boundary - projection) / stddev)
+        push = max(0.0, 1.0 - under - over)
+        total = over + under + push
+        if total > 0:
+            over, under, push = over / total, under / total, push / total
+        return {"Over win probability": over, "Under win probability": under,
+                "Push probability": push, "Distribution": "NORMAL APPROXIMATION — COMPOSITE"}
 
     pmf, family = _count_pmf(projection, stddev * stddev)
     whole = round(line)
