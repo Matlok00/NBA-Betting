@@ -120,3 +120,28 @@ def test_zero_league_baseline_does_not_crash_or_claim_a_weakness():
     steals = profile[profile["Market"] == "STL"]
     assert steals["Raw defense factor"].eq(1.0).all()
     assert steals["Defense label"].eq("NO LEAGUE BASELINE").all()
+
+
+def test_team_defense_profile_excludes_conflicting_duplicate_team_rows():
+    totals = sample_totals()
+    duplicate = totals[totals["TEAM_ABBREVIATION"] == "ATL"].copy()
+    duplicate["OPP_REB"] = 999.0
+    totals = pd.concat([totals, duplicate], ignore_index=True)
+    profile, meta = build_team_defense_profile(totals, sample_team_stats())
+    assert "ATL" in meta["conflicting_duplicate_teams"]
+    assert "ATL" not in set(profile["Opponent"])
+
+
+def test_team_defense_profile_rejects_unverified_denominator():
+    totals = sample_totals()
+    totals.loc[totals["TEAM_ABBREVIATION"] == "ATL", "OPPONENT_STATS_DENOMINATOR"] = "UNKNOWN"
+    profile, meta = build_team_defense_profile(totals, sample_team_stats())
+    assert "ATL" in meta["invalid_denominator_teams"]
+    assert "ATL" not in set(profile["Opponent"])
+
+
+def test_team_defense_profile_rejects_missing_denominator_schema():
+    totals = sample_totals().drop(columns=["OPPONENT_STATS_DENOMINATOR"])
+    profile, meta = build_team_defense_profile(totals, sample_team_stats())
+    assert profile.empty
+    assert meta["status"] == "SCHEMA MISMATCH"
