@@ -17,7 +17,10 @@ if (not hasattr(source_module, "fetch_espn_player_recent_form")
         or not hasattr(source_module, "fetch_nba_playtype_context")):
     importlib.reload(source_module)
 from engine.budget import run_within_budget
-from engine.data_quality import validate_player_roster
+import engine.data_quality as data_quality_module
+if getattr(data_quality_module, "ROSTER_VALIDATION_VERSION", 0) < 2:
+    importlib.reload(data_quality_module)
+validate_player_roster = data_quality_module.validate_player_roster
 import engine.injuries as injury_module
 import engine.official_injuries as official_injury_module
 import engine.team_context as team_context_module
@@ -330,7 +333,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.43 • Historical Line Archive Integrity")
+st.caption("Build 3.44 • Roster Identity Integrity")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
