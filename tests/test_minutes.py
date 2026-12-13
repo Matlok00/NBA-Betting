@@ -44,3 +44,24 @@ def test_minutes_without_any_baseline_returns_no_projection():
 def test_injury_minutes_are_never_fabricated_by_minutes_baseline():
     result = project_minutes(32.0, 38.0, 39.0, 20, 10, 5)
     assert result["injury_adjustment_minutes"] == 0.0
+
+
+def test_invalid_negative_and_over_48_minute_inputs_are_ignored():
+    result = project_minutes(
+        season_minutes=52.0, recent10_minutes=34.0, recent5_minutes=-4.0,
+        season_games=20, recent10_games=10, recent5_games=5
+    )
+    assert result["projected_minutes"] == 34.0
+    assert result["recent_weight_pct"] == 0.0
+    assert result["confidence"] == "LIMITED — RECENT ONLY"
+    assert result["input_quality"] == "PARTIAL — INVALID MINUTES IGNORED: season, L5"
+
+
+def test_all_invalid_minute_sources_produce_no_projection():
+    result = project_minutes(
+        season_minutes=-2.0, recent10_minutes=55.0, recent5_minutes=0.0,
+        season_games=20, recent10_games=10, recent5_games=5
+    )
+    assert result["projected_minutes"] is None
+    assert result["confidence"] == "NO DATA"
+    assert "INVALID MINUTES IGNORED" in result["input_quality"]
