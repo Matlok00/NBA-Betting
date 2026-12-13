@@ -6,6 +6,7 @@ or post-tip lines are rejected; duplicate snapshots resolve to the latest
 pre-tip quote per bookmaker/player/event/market.
 """
 import math
+import numpy as np
 import pandas as pd
 
 REQUIRED_LINE_COLUMNS = {
