@@ -42,6 +42,10 @@ from engine.matchups import (
 from engine.position_defense import (
     build_position_defense_profile, attach_position_defense_context
 )
+from engine.defensive_profiles import (
+    build_archetype_defense_profile, build_player_archetype_map,
+    attach_archetype_defense_context
+)
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
                           canonicalize_team_column)
 
@@ -287,6 +291,7 @@ def reset_diagnostics():
         "tracking_meta": {"status": "NOT RUN", "matched_players": 0, "passing_players": 0, "rebounding_players": 0},
         "matchup_meta": {}, "position_defense_meta": {},
         "position_defense_profile": pd.DataFrame(),
+        "archetype_defense_meta": {}, "archetype_defense_profile": pd.DataFrame(),
         "player_columns": [], "unresolved_teams": [],
     }
     for key, value in defaults.items():
@@ -294,7 +299,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.18 • Position Defense • Expanded Opponent Defense • Matchups • Tracking")
+st.caption("Build 3.19 • Position + Archetype Defense • Synthetic 30-Team Validation • Matchups • Tracking")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -761,7 +766,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.18",
+    "Build: 3.19",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -812,6 +817,10 @@ _diag_lines = [
         + " | logi: " + str((st.session_state.get("position_defense_meta", {}) or {}).get("game_rows", 0))
         + " | profile: " + str((st.session_state.get("position_defense_meta", {}) or {}).get("profile_rows", 0))
         + " | próbki wystarczające: " + str((st.session_state.get("position_defense_meta", {}) or {}).get("covered_rows", 0)),
+    "Obrona według archetypów: " + str((st.session_state.get("archetype_defense_meta", {}) or {}).get("status", "NOT RUN"))
+        + " | sklasyfikowani gracze: " + str((st.session_state.get("archetype_defense_meta", {}) or {}).get("classified_players", 0))
+        + " | profile: " + str((st.session_state.get("archetype_defense_meta", {}) or {}).get("profile_rows", 0))
+        + " | próbki wystarczające: " + str((st.session_state.get("archetype_defense_meta", {}) or {}).get("covered_rows", 0)),
     "Status kontuzji: " + str(_diag_injury.get("status", "NO DATA")) + " | ESPN: " + str(_diag_injury.get("espn_status", "NO DATA")) + " | NBA Official: " + str(_diag_injury.get("official_status", "NO DATA")) + " | rekordy: " + str(_diag_injury.get("rows", 0)),
     "Rotacja historyczna: " + str(_diag_rotation.get("status", "NO DATA")) + " | team-games: " + str(_diag_rotation.get("team_games", 0)) + " | player-games: " + str(_diag_rotation.get("history_rows", 0)) + " | skorygowani: " + str(_diag_rotation.get("adjusted_players", 0)),
     "Czasówki źródeł: " + (str(_diag_timing) if _diag_timing else "NO DATA"),
@@ -1119,9 +1128,9 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
     else:
         st.divider()
         st.subheader("Zaawansowana analiza defensywy i matchupów")
-        st.caption("Analizy historyczne. Pozycja zawodnika pochodzi z aktualnego rosteru ESPN i nie jest rekonstrukcją jego pozycji w każdym dawnym meczu.")
+        st.caption("Analizy historyczne z logów ESPN. Pozycje i role pochodzą z próby zawodników bieżącej kolejki; nie są pełną ligową rekonstrukcją defensywy.")
         position_meta = st.session_state.get("position_defense_meta", {}) or {}
-        if st.button("ANALIZUJ OBRONĘ WEDŁUG POZYCJI", use_container_width=True):
+        if st.button("ANALIZUJ OBRONĘ: POZYCJE + ARCHETYPY", use_container_width=True):
             roster_for_positions = st.session_state.get("current_roster", pd.DataFrame())
             try:
                 records = tuple(
@@ -1139,15 +1148,39 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                 position_profile, position_profile_meta = build_position_defense_profile(
                     position_logs, roster_for_positions, min_team_games=5, min_players=3
                 )
+                archetype_profile, archetype_meta = build_archetype_defense_profile(
+                    position_logs, roster_for_positions, as_of_date=game_date,
+                    min_classification_games=5, min_team_games=5, min_players=3
+                )
+                role_map = build_player_archetype_map(
+                    position_logs, as_of_date=game_date, min_classification_games=5
+                )
+                roster_with_roles = roster_for_positions.copy()
+                roster_with_roles["PLAYER_ID"] = roster_with_roles["PLAYER_ID"].astype(str)
+                if not role_map.empty:
+                    role_map["PLAYER_ID"] = role_map["PLAYER_ID"].astype(str)
+                    roster_with_roles = roster_with_roles.merge(
+                        role_map, on="PLAYER_ID", how="left", validate="one_to_one"
+                    )
+                else:
+                    roster_with_roles["Archetype"] = "UNKNOWN"
+                current_projections = st.session_state.get("projections", pd.DataFrame())
                 enriched_positions = attach_position_defense_context(
-                    st.session_state.get("projections", pd.DataFrame()),
-                    roster_for_positions, position_profile
+                    current_projections, roster_for_positions, position_profile
+                )
+                enriched_positions = attach_archetype_defense_context(
+                    enriched_positions, roster_with_roles, archetype_profile
                 )
                 st.session_state["projections"] = enriched_positions
                 st.session_state["position_defense_profile"] = position_profile
                 st.session_state["position_defense_meta"] = {
                     **position_profile_meta, "fetch": position_fetch_meta,
                     "game_rows": int(len(position_logs)),
+                }
+                st.session_state["archetype_defense_profile"] = archetype_profile
+                st.session_state["archetype_defense_meta"] = {
+                    **archetype_meta, "fetch": position_fetch_meta,
+                    "role_mapped_players": int(role_map["PLAYER_ID"].nunique()) if not role_map.empty else 0,
                 }
                 st.rerun()
             except Exception as exc:
@@ -1179,7 +1212,29 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                 with st.expander("Błędy analizy pozycyjnej"):
                     for error in (position_meta.get("errors", []) + fetch_meta.get("errors", []))[:20]:
                         st.write("• " + str(error))
-            st.info("W tej wersji dane pozycyjne są dołączane jako kontekst i nie zmieniają jeszcze projekcji. Wymagają walidacji na pełniejszej próbie przed użyciem jako korekta modelu.")
+            st.info("Dane pozycyjne są średnimi na zawodnikomecz z próby bieżącego rosteru, a nie pełnymi sumami dozwolonymi przez drużynę. Nie zmieniają projekcji.")
+        archetype_meta = st.session_state.get("archetype_defense_meta", {}) or {}
+        if archetype_meta:
+            a1, a2, a3 = st.columns(3)
+            a1.metric("Role rozpoznane", archetype_meta.get("classified_players", 0))
+            a2.metric("Profile archetypów", archetype_meta.get("profile_rows", 0))
+            a3.metric("Próbki wystarczające", archetype_meta.get("covered_rows", 0))
+            st.caption(
+                "Archetypy: " + str(archetype_meta.get("status", "NO DATA"))
+                + " · mapowanie graczy: " + str(archetype_meta.get("role_mapped_players", 0))
+                + " · cutoff: " + str(archetype_meta.get("as_of_date_exclusive", "NOT SET"))
+            )
+            archetype_profile = st.session_state.get("archetype_defense_profile", pd.DataFrame())
+            if not archetype_profile.empty:
+                with st.expander("Defensywa według archetypu zawodnika", expanded=True):
+                    st.dataframe(
+                        archetype_profile.sort_values(["Opponent", "Archetype"], kind="stable").round(3),
+                        use_container_width=True, hide_index=True
+                    )
+            if archetype_meta.get("errors"):
+                for error in archetype_meta["errors"][:10]:
+                    st.warning(str(error))
+            st.info("Role są wyznaczane z wcześniejszych meczów. Statystyki defensywne to średnie na zawodnikomecz w dostępnej próbie, bez korekty projekcji.")
         matchup_meta = st.session_state.get("matchup_meta", {}) or {}
         matchup_disabled = matchup_meta.get("status") == "APPLIED"
         if st.button("ANALIZUJ MATCHUPY DEFENSYWNE", use_container_width=True,
