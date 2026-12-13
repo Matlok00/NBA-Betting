@@ -442,3 +442,11 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Streamlit displays this diagnostic alongside OOS projection-vs-baseline metrics.
 - Critical scope restriction: thresholds are synthetic diagnostics, not archived Betclic/market lines. Even a large sample is labelled research-only and cannot pass the pick engine's market-specific probability calibration gate.
 - Regression tests cover threshold construction, sample gates, actual-result independence of generated thresholds/probabilities, and invalid inputs.
+
+
+## Build 3.36 — Stale bookmaker comparison invalidation
+- Added `engine/line_state.py` to create deterministic signatures from the complete manual line editor, slate date, injury-feed status, and explicit bookmaker-line confirmation.
+- The app now clears previous edge/pick comparison results whenever any relevant input changes, including OVER/UNDER, line, odds, shortlist rows, injury verification state, date, or confirmation checkbox.
+- The data-editor key is scoped to the slate and candidate set, preventing edits from a prior slate/candidate list from silently carrying into a new one.
+- Empty or failed comparisons also clear old results.
+- Added regression tests for signature stability and all key invalidation dimensions.
