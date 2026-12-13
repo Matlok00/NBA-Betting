@@ -19,6 +19,8 @@ from engine.data_quality import validate_player_roster
 import engine.injuries as injury_module
 import engine.official_injuries as official_injury_module
 import engine.team_context as team_context_module
+if getattr(team_context_module, "ESPN_TEAM_CONTEXT_VERSION", 0) < 2:
+    importlib.reload(team_context_module)
 import engine.pbpstats_context as pbpstats_context_module
 if (getattr(pbpstats_context_module, "PBPSTATS_CONTEXT_VERSION", 0) < 5
         or not hasattr(pbpstats_context_module, "fetch_pbpstats_opponent_totals")):
@@ -316,7 +318,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.31 • Opportunity Integrity & Diagnostics")
+st.caption("Build 3.32 • Opportunity Integrity & Diagnostics")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -535,7 +537,7 @@ if games:
                         # per-game fields are accepted; missing pace/defence stays missing.
                         team_context_meta = {"status": "NOT NEEDED", "requested": 0,
                                              "received": 0, "timed_out": 0,
-                                             "team_metrics": [], "opponent_metrics": [], "errors": [],
+                                             "team_metrics": [], "opponent_metrics": [], "team_rate_metrics": [], "errors": [],
                                              "pbpstats": {"status": "NOT NEEDED", "errors": []}}
                         team_context_incomplete = (
                             len(team_stats) < len(expected_teams)
@@ -801,6 +803,8 @@ _diag_lines = [
     "Drużyny z danymi tempa: " + str(st.session_state.get("team_stats_count", 0)),
     "Drużyny z danymi obrony: " + str(st.session_state.get("opponent_stats_count", 0)),
     "ESPN Team Context: " + str((st.session_state.get("team_context_meta", {}) or {}).get("status", "NO DATA")) + " | pobrano: " + str((st.session_state.get("team_context_meta", {}) or {}).get("received", 0)) + "/" + str((st.session_state.get("team_context_meta", {}) or {}).get("requested", 0)) + " | timeout: " + str((st.session_state.get("team_context_meta", {}) or {}).get("timed_out", 0)),
+    "ESPN Team Context pokrycie pace/defense: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pace_received", 0)) + "/" + str((st.session_state.get("team_context_meta", {}) or {}).get("defense_received", 0))
+        + " | statystyki per-game drużyny: " + str((st.session_state.get("team_context_meta", {}) or {}).get("team_rate_metrics", [])),
     "ESPN Team Context błędy/schema: " + str((st.session_state.get("team_context_meta", {}) or {}).get("errors", [])),
     "PBP Stats opponent totals: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("status", "NOT RUN"))
         + " | drużyny: " + str((st.session_state.get("team_context_meta", {}) or {}).get("pbpstats_opponent_totals", {}).get("received_teams", 0))
