@@ -460,3 +460,11 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Historical-line metrics remain research-only until a separate chronological holdout and sufficient market-specific samples pass. No synthetic line or unverified market calibration is promoted to a pick.
 - CSV schema: `PLAYER_ID, EVENT_ID, GAME_START_UTC, CAPTURED_AT_UTC, Market, Line, Odds, Bookmaker`.
 - Offline tests cover schema failures, invalid odds, post-tip rejection, latest pregame snapshot selection, exact event matching, and pushes.
+
+
+## Build 3.38 — Two-sided bookmaker odds integrity
+- Historical line archives now require separate `OverOdds` and `UnderOdds` fields; one shared price is not accepted because bookmaker prices for the two outcomes can differ.
+- EV is calculated independently using the correct side's decimal odds and the push-refund convention.
+- Updated the Streamlit module reload gate and CSV import instructions.
+- Tests verify asymmetric odds are preserved and each side's EV uses its own price.
+- This improves historical evaluation correctness; it does not itself establish a positive edge or calibrated probability.
