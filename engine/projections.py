@@ -8,11 +8,11 @@ import pandas as pd
 
 from .minutes import project_minutes
 
-PROJECTION_API_VERSION = 10
+PROJECTION_API_VERSION = 11
 
-MARKETS = ["PTS", "REB", "AST", "3PM"]
-MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M"}
-OPP_COLS = {"PTS": "OPP_PTS", "REB": "OPP_REB", "AST": "OPP_AST", "3PM": "OPP_FG3M"}
+MARKETS = ["PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK", "PRA", "PR", "PA"]
+MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M", "FGA": "FGA", "STL": "STL", "BLK": "BLK"}
+OPP_COLS = {"PTS": "OPP_PTS", "REB": "OPP_REB", "AST": "OPP_AST", "3PM": "OPP_FG3M", "FGA": "OPP_FGA", "STL": "OPP_STL", "BLK": "OPP_BLK"}
 # Conservative caps: opponent per-game totals are only a proxy for a true matchup.
 MATCHUP_CAP = 0.05
 PACE_CAP = 0.05
@@ -333,4 +333,42 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
 
     if not output:
         return pd.DataFrame()
-    return pd.DataFrame(output).sort_values(["Market", "Projection"], ascending=[True, False]).reset_index(drop=True)
+
+    frame = pd.DataFrame(output)
+    # Composite props are sums of independently projected base components.
+    # No composite probability is estimated without composite-specific backtesting.
+    component_sets = {"PRA": ("PTS", "REB", "AST"), "PR": ("PTS", "REB"), "PA": ("PTS", "AST")}
+    composites = []
+    quality_rank = {"INSUFFICIENT": 0, "LIMITED": 1, "PARTIAL": 2, "SEASON ONLY": 2, "CONTEXTUAL": 3}
+    for player_id, player_rows in frame.groupby("Player ID", sort=False):
+        by_market = {str(row["Market"]): row for _, row in player_rows.iterrows()}
+        for composite, components in component_sets.items():
+            if not all(component in by_market for component in components):
+                continue
+            source_rows = [by_market[component] for component in components]
+            row = source_rows[0].to_dict()
+            projection = sum(float(item["Projection"]) for item in source_rows)
+            qualities = [str(item.get("Projection quality", "NO DATA")) for item in source_rows]
+            worst_quality = min(qualities, key=lambda value: min(
+                (rank for token, rank in quality_rank.items() if token in value), default=-1
+            ))
+            row.update({
+                "Market": composite,
+                "Projection": round(projection, 2),
+                "Fair line": round(projection * 2.0) / 2.0,
+                "Baseline": round(sum(float(item.get("Baseline", 0) or 0) for item in source_rows), 2),
+                "Estimated SD": pd.NA,
+                "Volatility status": "NO DATA — COMPOSITE DISTRIBUTION NOT CALIBRATED",
+                "Data status": "COMPOSITE — sum of " + " + ".join(components),
+                "Model note": "Composite projection is the sum of component projections. No independent composite variance or probability is estimated.",
+                "Projection quality": worst_quality,
+                "Recent form weight %": pd.NA,
+                "Recent trend %": pd.NA,
+            })
+            for field in ("Season avg", "Recent 5 avg", "Recent 10 avg"):
+                vals = [pd.to_numeric(item.get(field), errors="coerce") for item in source_rows]
+                row[field] = round(sum(vals), 2) if all(pd.notna(value) for value in vals) else pd.NA
+            composites.append(row)
+    if composites:
+        frame = pd.concat([frame, pd.DataFrame(composites)], ignore_index=True, sort=False)
+    return frame.sort_values(["Market", "Projection"], ascending=[True, False]).reset_index(drop=True)
