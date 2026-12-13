@@ -26,7 +26,7 @@ reconcile_injury_sources = injury_module.reconcile_injury_sources
 from engine.players import match_recent_to_espn
 from engine.rotation import estimate_rotation_adjustments
 from engine.model import calculate_edges
-from engine.backtest import walk_forward_backtest
+from engine.backtest import walk_forward_backtest, apply_empirical_volatility
 from engine.ranking import build_candidate_shortlist
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
                           canonicalize_team_column)
@@ -1040,6 +1040,11 @@ else:
                 forecasts, metrics = walk_forward_backtest(
                     logs, min_history=5, window=10, min_calibration_n=20
                 )
+                updated_projections, volatility_meta = apply_empirical_volatility(
+                    st.session_state.get("projections", pd.DataFrame()),
+                    logs, as_of_date=game_date, min_games=8, window=20
+                )
+                st.session_state["projections"] = updated_projections
                 st.session_state["backtest_forecasts"] = forecasts
                 st.session_state["backtest_metrics"] = metrics
                 st.session_state["backtest_meta"] = {
@@ -1047,7 +1052,11 @@ else:
                     "players_with_logs": int(logs["PLAYER_ID"].nunique()) if not logs.empty else 0,
                     "forecast_rows": int(len(forecasts)),
                     "markets": sorted(forecasts["Market"].unique().tolist()) if not forecasts.empty else [],
+                    "volatility_updated": volatility_meta.get("updated", 0),
+                    "volatility_players": volatility_meta.get("players", 0),
+                    "volatility_status": volatility_meta.get("status", "NO DATA"),
                 }
+                st.rerun()
             except Exception as exc:
                 st.session_state["backtest_forecasts"] = pd.DataFrame()
                 st.session_state["backtest_metrics"] = pd.DataFrame()
@@ -1059,6 +1068,11 @@ else:
         b2.metric("Mecze zawodników", backtest_meta.get("game_rows", 0))
         b3.metric("Prognozy OOS", backtest_meta.get("forecast_rows", 0))
         b4.metric("Status źródła", backtest_meta.get("status", "NO DATA"))
+        st.caption(
+            f"Empiryczne SD podmienione w projekcjach: {backtest_meta.get('volatility_updated', 0)} rynków / "
+            f"{backtest_meta.get('volatility_players', 0)} zawodników · {backtest_meta.get('volatility_status', 'NO DATA')}. "
+            "To historyczna zmienność z logów, nie kalibracja OOS modelu kontekstowego."
+        )
         if backtest_meta.get("timed_out"):
             st.warning(f"Timeouty pobierania: {backtest_meta['timed_out']} / {backtest_meta.get('requested', 0)}.")
         if backtest_meta.get("errors"):
