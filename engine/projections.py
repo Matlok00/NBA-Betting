@@ -6,7 +6,7 @@ betting probabilities. Missing opportunity/tracking inputs are never fabricated.
 import math
 import pandas as pd
 
-PROJECTION_API_VERSION = 5
+PROJECTION_API_VERSION = 6
 
 MARKETS = ["PTS", "REB", "AST", "3PM"]
 MARKET_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M"}
@@ -261,6 +261,14 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
             data_status.append("MATCHUP APPLIED" if matchup_status == "APPLIED" else "MATCHUP NO DATA")
             data_status.append("TRACKING NO DATA")
 
+            pace_status = output_context["Pace status"]
+            if season_rate is None:
+                projection_quality = "LIMITED — RECENT ONLY"
+            elif pace_status == "NO DATA" or matchup_status != "APPLIED":
+                projection_quality = "PARTIAL — PACE/MATCHUP DATA MISSING"
+            else:
+                projection_quality = "CONTEXTUAL — TRACKING NOT AVAILABLE"
+
             row = {
                 **output_context,
                 "Market": market,
@@ -281,6 +289,7 @@ def build_player_projections(player_stats, recent_stats=None, team_stats=None,
                 "Estimated SD": round(estimated_sd, 2),
                 "Volatility status": "PROXY — NOT BACKTESTED",
                 "Data status": " · ".join(data_status),
+                "Projection quality": projection_quality,
                 "Model note": ("Minutes × per-minute production, season-shrunk L10/L5 form, pace and pace-normalised opponent allowance. "
                                "No tracking opportunities, direct defender matchup or injury-driven role redistribution yet."),
             }
