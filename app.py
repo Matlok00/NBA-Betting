@@ -1,5 +1,6 @@
 from datetime import datetime
 import hashlib
+from io import BytesIO
 from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
@@ -1802,7 +1803,7 @@ else:
                 historical_bytes = historical_lines_file.getvalue()
                 historical_signature = hashlib.sha256(historical_bytes).hexdigest()
                 if st.session_state.get("historical_line_signature") != historical_signature:
-                    historical_input = pd.read_csv(pd.io.common.BytesIO(historical_bytes))
+                    historical_input = pd.read_csv(BytesIO(historical_bytes))
                     detail, historical_metrics, historical_meta = evaluate_historical_line_reliability(
                         st.session_state.get("backtest_forecasts", pd.DataFrame()),
                         historical_input, min_forecasts=100, bins=10
