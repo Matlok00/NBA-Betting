@@ -1564,9 +1564,8 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                                      "Estimated SD", "Volatility status", "Minutes confidence",
                                      "Projection quality", "Eligible", "Availability status",
                                      "Direction signal"]].copy()
-            bulk_editor["Side"] = bulk_editor["Direction signal"].map(
-                lambda value: "UNDER" if str(value).startswith("UNDER") else "OVER"
-            )
+            # Matchup context is not a bet direction. Require the user to select OVER/UNDER.
+            bulk_editor["Side"] = "WYBIERZ"
             bulk_editor["Bookmaker line"] = None
             bulk_editor["Odds"] = None
             edited_candidates = st.data_editor(
@@ -1580,7 +1579,7 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                           "Projection quality", "Eligible", "Availability status",
                           "Direction signal"],
                 column_config={
-                    "Side": st.column_config.SelectboxColumn("Strona", options=["OVER", "UNDER"]),
+                    "Side": st.column_config.SelectboxColumn("Strona", options=["WYBIERZ", "OVER", "UNDER"]),
                     "Bookmaker line": st.column_config.NumberColumn("Linia bukmachera", min_value=0.0, step=0.5, format="%.1f"),
                     "Odds": st.column_config.NumberColumn("Kurs dziesiętny", min_value=1.01, step=0.01, format="%.2f"),
                 },
@@ -1590,9 +1589,9 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                 key="confirm_bulk_bookmaker_lines"
             )
             if st.button("PORÓWNAJ WSZYSTKIE WPROWADZONE LINIE", use_container_width=True):
-                valid_rows = edited_candidates.dropna(subset=["Bookmaker line", "Odds", "Estimated SD"])
+                valid_rows = edited_candidates[edited_candidates["Side"].isin(["OVER", "UNDER"])].dropna(subset=["Bookmaker line", "Odds", "Estimated SD"])
                 if valid_rows.empty:
-                    st.warning("Wprowadź rzeczywistą linię i kurs dla co najmniej jednego kandydata.")
+                    st.warning("Wybierz OVER/UNDER oraz wprowadź rzeczywistą linię i kurs dla co najmniej jednego kandydata.")
                 else:
                     bulk_input = pd.DataFrame([{
                         "Player": row["Player"], "Team": row["Team"], "Opponent": row["Opponent"],
