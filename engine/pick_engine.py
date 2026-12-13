@@ -8,7 +8,7 @@ are explicitly verified. Missing fields fail closed.
 import math
 import pandas as pd
 
-PICK_ENGINE_VERSION = 1
+PICK_ENGINE_VERSION = 2
 MIN_ODDS = 1.65
 MIN_EDGE_PP = 3.0
 REQUIRED_IDENTITY = ["Player", "Team", "Opponent", "Market", "Side", "Line", "Odds",
@@ -56,7 +56,33 @@ def classify_pick_candidates(edge_results, min_odds=MIN_ODDS,
         data_status = str(row.get("Data status", "NO DATA"))
         eligible = row.get("Eligible", False)
 
-        if odds is None or odds < float(min_odds):
+        # Revalidate raw identity and numeric inputs here as a second, independent
+        # safety boundary. This protects callers that bypass calculate_edges().
+        player = str(row.get("Player", "") or "").strip()
+        team = str(row.get("Team", "") or "").strip()
+        opponent = str(row.get("Opponent", "") or "").strip()
+        market = str(row.get("Market", "") or "").strip().upper()
+        side = str(row.get("Side", "") or "").strip().upper()
+        line = _number(row.get("Line"))
+        projection = _number(row.get("Projection"))
+        sd = _number(row.get("StdDev"))
+        if not player or not team or not opponent:
+            blockers.append("brak identyfikacji zawodnika lub drużyn")
+        if market not in {"PTS", "REB", "AST", "3PM", "FGA", "STL", "BLK",
+                          "PRA", "PR", "PA"}:
+            blockers.append("nieobsługiwany lub brakujący rynek")
+        if side not in {"OVER", "UNDER"}:
+            blockers.append("nieprawidłowa lub brakująca strona OVER/UNDER")
+        if line is None or line < 0:
+            blockers.append("linia jest brakująca lub nieprawidłowa")
+        if projection is None or projection < 0:
+            blockers.append("projekcja jest brakująca lub nieprawidłowa")
+        if sd is None or sd <= 0:
+            blockers.append("odchylenie standardowe jest brakujące lub nieprawidłowe")
+        calculation_status = str(row.get("Calculation status", "VALID")).upper()
+        if not calculation_status.startswith("VALID"):
+            blockers.append("wiersz nie przeszedł walidacji obliczeń")
+        if odds is None or odds <= 1.0 or odds < float(min_odds):
             blockers.append(f"kurs poniżej minimum {float(min_odds):.2f} lub brak kursu")
         else:
             reasons.append(f"kurs {odds:.2f} spełnia minimum")
