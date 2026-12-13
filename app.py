@@ -15,6 +15,7 @@ from engine.budget import run_within_budget
 from engine.data_quality import validate_player_roster
 import engine.injuries as injury_module
 import engine.official_injuries as official_injury_module
+import engine.team_context as team_context_module
 if getattr(injury_module, "INJURY_RECONCILIATION_VERSION", 0) < 2:
     importlib.reload(injury_module)
 if getattr(official_injury_module, "OFFICIAL_INJURY_ADAPTER_VERSION", 0) < 1:
@@ -41,7 +42,8 @@ fetch_espn_player_baselines = getattr(source_module, "fetch_espn_player_baseline
 season_for_date = getattr(source_module, "season_for_date", None)
 
 # Total time the scan waits for all NBA Stats tables together (they run in parallel).
-NBA_STATS_BUDGET_SECONDS = 45
+NBA_STATS_BUDGET_SECONDS = 12
+ESPN_TEAM_CONTEXT_BUDGET_SECONDS = 12
 NBA_STATS_SOURCE_VERSION = getattr(source_module, "NBA_STATS_ADAPTER_VERSION", "UNKNOWN")
 fetch_espn_player_recent_form = getattr(source_module, "fetch_espn_player_recent_form", None)
 fetch_espn_rotation_game_logs = getattr(source_module, "fetch_espn_rotation_game_logs", None)
@@ -252,7 +254,7 @@ def reset_diagnostics():
         "data_quality": {}, "injury_meta": {}, "rotation_meta": {},
         "recent5_count": 0, "recent10_count": 0, "recent_match": {},
         "recent_fallback_meta": {}, "team_stats_count": 0, "opponent_stats_count": 0,
-        "team_data_errors": [], "nba_timings": {}, "recent_errors": [],
+        "team_data_errors": [], "team_context_meta": {}, "nba_timings": {}, "recent_errors": [],
         "source_errors": [], "player_count": 0, "team_id_count": 0,
         "player_columns": [], "unresolved_teams": [],
     }
@@ -261,7 +263,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.5 • Shot & Points Opportunity Engine • dual-source injuries")
+st.caption("Build 3.6 • Resilient Team Data • Shot & Points Opportunity Engine")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -431,9 +433,58 @@ if games:
                         # Team pace and opponent defence drive the pace and matchup corrections.
                         team_stats = canonicalize_team_column(nba_data.get("TEAM"))
                         opponent_stats = canonicalize_team_column(nba_data.get("OPP"))
+
+                        # ESPN is an independent fallback for team context. Only explicit
+                        # per-game fields are accepted; missing pace/defence stays missing.
+                        team_context_meta = {"status": "NOT NEEDED", "requested": 0,
+                                             "received": 0, "timed_out": 0,
+                                             "team_metrics": [], "opponent_metrics": [], "errors": []}
+                        team_context_incomplete = (
+                            len(team_stats) < len(expected_teams)
+                            or len(opponent_stats) < len(expected_teams)
+                        )
+                        if team_context_incomplete:
+                            team_records = []
+                            for game in games:
+                                for side in ("away", "home"):
+                                    abbr = canonical_team_abbr(game.get(side))
+                                    team_id = resolve_team_id(game, side)
+                                    if abbr and team_id:
+                                        team_records.append((str(team_id), abbr))
+                            team_records = tuple(dict.fromkeys(team_records))
+                            try:
+                                with st.spinner("Uzupełniam tempo i defensywę z ESPN Team Statistics..."):
+                                    espn_team, espn_opp, team_context_meta = (
+                                        team_context_module.fetch_espn_team_context(
+                                            team_records, max_workers=8,
+                                            budget_seconds=ESPN_TEAM_CONTEXT_BUDGET_SECONDS
+                                        )
+                                    )
+                                if not espn_team.empty:
+                                    primary = team_stats.set_index("TEAM_ABBREVIATION") if not team_stats.empty else pd.DataFrame()
+                                    fallback = espn_team.set_index("TEAM_ABBREVIATION")
+                                    team_stats = primary.combine_first(fallback).reset_index() if not primary.empty else espn_team
+                                if not espn_opp.empty:
+                                    primary = opponent_stats.set_index("TEAM_ABBREVIATION") if not opponent_stats.empty else pd.DataFrame()
+                                    fallback = espn_opp.set_index("TEAM_ABBREVIATION")
+                                    opponent_stats = primary.combine_first(fallback).reset_index() if not primary.empty else espn_opp
+                            except Exception as exc:
+                                team_context_meta = {"status": "ERROR", "requested": len(team_records),
+                                                     "received": 0, "timed_out": 0, "errors": [str(exc)]}
+
+                        team_stats = canonicalize_team_column(team_stats)
+                        opponent_stats = canonicalize_team_column(opponent_stats)
+                        st.session_state.team_context_meta = team_context_meta
                         st.session_state.team_data_errors = team_errors
-                        st.session_state.team_stats_count = len(team_stats)
-                        st.session_state.opponent_stats_count = len(opponent_stats)
+                        st.session_state.team_stats_count = (
+                            int(team_stats["PACE"].notna().sum())
+                            if not team_stats.empty and "PACE" in team_stats.columns else 0
+                        )
+                        opp_columns = [c for c in opponent_stats.columns if c.startswith("OPP_")]
+                        st.session_state.opponent_stats_count = (
+                            int(opponent_stats[opp_columns].notna().any(axis=1).sum())
+                            if not opponent_stats.empty and opp_columns else 0
+                        )
 
                         # Current availability is fetched before projection so only confirmed OUT
                         # teammates can trigger a historical rotation scenario.
@@ -543,7 +594,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.4",
+    "Build: 3.6",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -557,6 +608,8 @@ _diag_lines = [
     "ESPN fallback użyty: " + str(_diag_fallback.get("used", False)) + " | pobrano: " + str(_diag_fallback.get("received", 0)) + "/" + str(_diag_fallback.get("requested", 0)) + " | timeout: " + str(_diag_fallback.get("timed_out", 0)),
     "Drużyny z danymi tempa: " + str(st.session_state.get("team_stats_count", 0)),
     "Drużyny z danymi obrony: " + str(st.session_state.get("opponent_stats_count", 0)),
+    "ESPN Team Context: " + str((st.session_state.get("team_context_meta", {}) or {}).get("status", "NO DATA")) + " | pobrano: " + str((st.session_state.get("team_context_meta", {}) or {}).get("received", 0)) + "/" + str((st.session_state.get("team_context_meta", {}) or {}).get("requested", 0)) + " | timeout: " + str((st.session_state.get("team_context_meta", {}) or {}).get("timed_out", 0)),
+    "Metryki ESPN team: pace/defense = " + str((st.session_state.get("team_context_meta", {}) or {}).get("team_metrics", [])) + " / " + str((st.session_state.get("team_context_meta", {}) or {}).get("opponent_metrics", [])),
     "Status kontuzji: " + str(_diag_injury.get("status", "NO DATA")) + " | ESPN: " + str(_diag_injury.get("espn_status", "NO DATA")) + " | NBA Official: " + str(_diag_injury.get("official_status", "NO DATA")) + " | rekordy: " + str(_diag_injury.get("rows", 0)),
     "Rotacja historyczna: " + str(_diag_rotation.get("status", "NO DATA")) + " | team-games: " + str(_diag_rotation.get("team_games", 0)) + " | player-games: " + str(_diag_rotation.get("history_rows", 0)) + " | skorygowani: " + str(_diag_rotation.get("adjusted_players", 0)),
     "Czasówki źródeł: " + (str(_diag_timing) if _diag_timing else "NO DATA"),
