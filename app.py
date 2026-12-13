@@ -181,7 +181,7 @@ def fetch_espn_player_baselines(team_ids, season_year):
             if not any(k in stats for k in ("PTS", "REB", "AST", "MIN")):
                 return None, f"{name} (ESPN ID {pid}): brak statystyk per-game."
             limits = {"MIN": 60, "PTS": 70, "REB": 40, "AST": 30, "FGM": 30,
-                      "FGA": 50, "FG3M": 20, "FG3A": 35, "FTM": 30, "FTA": 40}
+                      "FGA": 50, "FG3M": 20, "FG3A": 35, "FTM": 30, "FTA": 40, "STL": 10, "BLK": 10}
             invalid = [k for k, limit in limits.items() if stats.get(k) is not None and stats[k] > limit]
             if invalid:
                 return None, f"{name} (ESPN ID {pid}): odrzucono nierealistyczne wartości: " + ", ".join(invalid)
@@ -205,7 +205,7 @@ def fetch_espn_player_baselines(team_ids, season_year):
                 errors.append(error)
 
     frame = pd.DataFrame(rows)
-    for col in ["MIN", "PTS", "REB", "AST", "FGM", "FGA", "FG3M", "FG3A", "FTM", "FTA"]:
+    for col in ["MIN", "PTS", "REB", "AST", "FGM", "FGA", "FG3M", "FG3A", "FTM", "FTA", "STL", "BLK"]:
         if col not in frame.columns:
             frame[col] = pd.NA
     return frame, errors
