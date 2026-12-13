@@ -486,3 +486,11 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Unsupported markets, invalid sides, non-positive SD, odds at or below 1.00, negative lines/projections and missing/non-finite numeric inputs fail closed at row level.
 - The Streamlit comparison table displays the calculation status so incomplete candidates are visible and cannot be mistaken for evaluated rows.
 - Offline regression tests cover mixed valid/invalid bulk input and explicit error reasons. This is a data-integrity improvement, not a change to model accuracy or betting eligibility.
+
+
+
+## Build 3.42 — independent pick safety gate
+- The final decision layer now revalidates player/team/opponent identity, supported market, OVER/UNDER side, non-negative line/projection, positive finite SD, odds above 1.00 and any upstream row calculation status.
+- This is an independent safety boundary: callers cannot obtain a manual-review candidate merely by bypassing the bulk calculation function and supplying optimistic edge/EV fields.
+- Regression tests cover missing identity, unsupported markets, invalid sides, negative projections, missing lines, invalid SD, rejected calculation status and odds at/below 1.00.
+- This prevents malformed inputs from being promoted; it does not improve or certify projection accuracy.
