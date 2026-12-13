@@ -145,6 +145,10 @@ def attach_position_defense_context(projections, roster, profile):
     if projections is None or projections.empty:
         return pd.DataFrame() if projections is None else projections.copy()
     result = projections.copy()
+    derived = ["Position", "Position defense status", "Position defense team-games",
+               "Position defense player-games", "Position defense players"]
+    derived += [f"{market} factor" for market in MARKETS]
+    result = result.drop(columns=derived, errors="ignore")
     if roster is None or roster.empty or profile is None or profile.empty:
         result["Position"] = pd.NA
         result["Position defense status"] = "NO DATA"
