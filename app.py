@@ -20,7 +20,7 @@ import engine.injuries as injury_module
 import engine.official_injuries as official_injury_module
 import engine.team_context as team_context_module
 import engine.pbpstats_context as pbpstats_context_module
-if (getattr(pbpstats_context_module, "PBPSTATS_CONTEXT_VERSION", 0) < 3
+if (getattr(pbpstats_context_module, "PBPSTATS_CONTEXT_VERSION", 0) < 4
         or not hasattr(pbpstats_context_module, "fetch_pbpstats_opponent_totals")):
     importlib.reload(pbpstats_context_module)
 if getattr(injury_module, "INJURY_RECONCILIATION_VERSION", 0) < 2:
@@ -50,6 +50,10 @@ from engine.defensive_profiles import (
     build_archetype_defense_profile, build_player_archetype_map,
     attach_archetype_defense_context
 )
+import engine.team_defense_profiles as team_defense_profiles_module
+if getattr(team_defense_profiles_module, "TEAM_DEFENSE_PROFILE_VERSION", 0) < 1:
+    importlib.reload(team_defense_profiles_module)
+build_team_defense_profile = team_defense_profiles_module.build_team_defense_profile
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
                           canonicalize_team_column)
 
@@ -296,6 +300,8 @@ def reset_diagnostics():
         "matchup_meta": {}, "position_defense_meta": {},
         "position_defense_profile": pd.DataFrame(),
         "archetype_defense_meta": {}, "archetype_defense_profile": pd.DataFrame(),
+        "team_defense_profile": pd.DataFrame(), "team_defense_meta": {},
+        "pbpstats_opponent_totals_frame": pd.DataFrame(), "team_stats_context": pd.DataFrame(),
         "player_columns": [], "unresolved_teams": [],
     }
     for key, value in defaults.items():
@@ -303,7 +309,7 @@ def reset_diagnostics():
 
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.22 • Defensive Opportunity Shadow • Tracking Opportunity Engine")
+st.caption("Build 3.23 • Team Defensive Profile • Defensive Opportunity Shadow")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -606,6 +612,7 @@ if games:
                             if not opponent_stats.empty and col in opponent_stats.columns else 0
                             for col in market_defense_columns
                         }
+                        pbp_totals = pd.DataFrame()
                         pbp_totals_meta = {"status": "NOT NEEDED", "requested_teams": len(expected_teams),
                                            "received_teams": 0, "recognized_provider_fields": [],
                                            "output_metrics": [], "observed_columns": [], "errors": []}
@@ -626,6 +633,8 @@ if games:
                             except Exception as exc:
                                 pbp_totals_meta = {"status": "ERROR", "requested_teams": len(expected_teams),
                                                    "received_teams": 0, "errors": [f"{type(exc).__name__}: {exc}"]}
+                        st.session_state["pbpstats_opponent_totals_frame"] = pbp_totals.copy()
+                        st.session_state["team_stats_context"] = team_stats.copy()
                         team_context_meta["pbpstats"] = pbp_meta
                         team_context_meta["pbpstats_opponent_totals"] = pbp_totals_meta
                         team_context_meta["market_defense_coverage"] = {
@@ -770,7 +779,7 @@ _diag_timing = st.session_state.get("nba_timings", {}) or {}
 _diag_lines = [
     "NBA EDGE ENGINE — RAPORT DIAGNOSTYCZNY",
     "Data raportu: " + datetime.now().astimezone().isoformat(timespec="seconds"),
-    "Build: 3.22",
+    "Build: 3.23",
     "Generowanie: " + ("TAK" if not _diag_proj.empty else ("NIEUDANE / BRAK PROJEKCJI" if st.session_state.get("generation_attempted") else "NIE URUCHOMIONO")),
     "Mecze w terminarzu: " + str(len(st.session_state.get("games", []) or [])),
     "Zawodnicy pobrani: " + str(st.session_state.get("player_count", 0)),
@@ -1221,6 +1230,12 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                     "game_rows": int(len(position_logs)),
                 }
                 st.session_state["archetype_defense_profile"] = archetype_profile
+                team_defense_profile, team_defense_meta = build_team_defense_profile(
+                    st.session_state.get("pbpstats_opponent_totals_frame", pd.DataFrame()),
+                    st.session_state.get("team_stats_context", pd.DataFrame())
+                )
+                st.session_state["team_defense_profile"] = team_defense_profile
+                st.session_state["team_defense_meta"] = team_defense_meta
                 st.session_state["archetype_defense_meta"] = {
                     **archetype_meta, "fetch": position_fetch_meta,
                     "role_mapped_players": int(role_map["PLAYER_ID"].nunique()) if not role_map.empty else 0,
@@ -1256,6 +1271,39 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                     for error in (position_meta.get("errors", []) + fetch_meta.get("errors", []))[:20]:
                         st.write("• " + str(error))
             st.info("Dane pozycyjne są średnimi na zawodnikomecz z próby bieżącego rosteru, a nie pełnymi sumami dozwolonymi przez drużynę. Nie zmieniają projekcji.")
+        team_defense_meta = st.session_state.get("team_defense_meta", {}) or {}
+        if team_defense_meta:
+            st.subheader("Profil defensywny drużyn — PBP Stats")
+            st.caption(
+                str(team_defense_meta.get("time_scope", "CURRENT SEASON SNAPSHOT"))
+                + " · dane opisowe, bez korekty projekcji i bez użycia w backteście."
+            )
+            td1, td2, td3 = st.columns(3)
+            td1.metric("Drużyny", team_defense_meta.get("teams", 0))
+            td2.metric("Profile rynek × drużyna", team_defense_meta.get("profile_rows", 0))
+            td3.metric("Rynki pokryte", len(team_defense_meta.get("covered_markets", [])))
+            team_profile = st.session_state.get("team_defense_profile", pd.DataFrame())
+            if not team_profile.empty:
+                with st.expander("Pełny profil obrony — wartości na mecz i względem ligi", expanded=True):
+                    market_choice = st.selectbox(
+                        "Rynek defensywny", options=sorted(team_profile["Market"].unique().tolist()),
+                        key="team_defense_market_filter"
+                    )
+                    selected_profile = team_profile[team_profile["Market"] == market_choice].copy()
+                    selected_profile["Odchylenie od ligi %"] = (
+                        (selected_profile["Raw defense factor"] - 1.0) * 100.0
+                    ).round(1)
+                    st.dataframe(
+                        selected_profile[[
+                            "Opponent", "Allowed per game", "Pace-normalized allowed",
+                            "League pace-normalized average", "Odchylenie od ligi %",
+                            "Shrunk defense factor", "Games played", "Sample reliability", "Status"
+                        ]].round(3).sort_values("Raw defense factor", ascending=False),
+                        use_container_width=True, hide_index=True
+                    )
+            if team_defense_meta.get("errors"):
+                for error in team_defense_meta.get("errors", [])[:5]:
+                    st.caption(str(error))
         archetype_meta = st.session_state.get("archetype_defense_meta", {}) or {}
         if archetype_meta:
             a1, a2, a3 = st.columns(3)
