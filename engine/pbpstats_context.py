@@ -14,9 +14,9 @@ import streamlit as st
 
 from .teams import canonical_team_abbr
 
-PBPSTATS_CONTEXT_VERSION = 2
+PBPSTATS_CONTEXT_VERSION = 3
 API_URL = "https://api.pbpstats.com/get-pace-efficiency-summary/nba"
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.17)"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NBAEdgeEngine/3.20)"}
 
 
 def _number(value):
@@ -197,7 +197,12 @@ def _table_rows(payload):
 
 
 def parse_pbpstats_opponent_totals(payload, team_stats, expected_teams=None):
-    """Convert opponent season totals to pace-equivalent per-game allowed stats."""
+    """Convert opponent totals to per-game rates, preferring provider GamesPlayed.
+
+    GamesPlayed is the direct denominator for per-game allowed stats and avoids
+    depending on the separate pace-summary endpoint. Only if it is absent do
+    we use OffPoss plus independently supplied pace.
+    """
     expected = {
         canonical_team_abbr(team) for team in (expected_teams or [])
         if canonical_team_abbr(team)
@@ -210,7 +215,15 @@ def parse_pbpstats_opponent_totals(payload, team_stats, expected_teams=None):
             if abbr and pace is not None and 70.0 <= pace <= 115.0:
                 pace_by_team[abbr] = pace
 
+    def first_number(item, keys):
+        for key in keys:
+            value = _number(item.get(key))
+            if value is not None:
+                return value
+        return None
+
     output, observed_keys, recognised = [], set(), set()
+    normalization_by_team = {}
     for item in _table_rows(payload):
         if not isinstance(item, dict):
             continue
@@ -221,22 +234,43 @@ def parse_pbpstats_opponent_totals(payload, team_stats, expected_teams=None):
         )
         if not abbr or (expected and abbr not in expected):
             continue
+
+        games_played = first_number(item, ("GamesPlayed", "games_played", "GP", "Games", "GameCount"))
+        possessions = first_number(item, ("OffPoss", "off_poss"))
         pace = pace_by_team.get(abbr)
-        possessions = _number(item.get("OffPoss") or item.get("off_poss"))
-        if pace is None or possessions is None or possessions <= 0:
+        if games_played is not None and games_played > 0:
+            denominator_mode = "GamesPlayed"
+            per_game = lambda value: value / games_played
+            if possessions is not None and possessions > 0:
+                pace = possessions / games_played
+        elif possessions is not None and possessions > 0 and pace is not None:
+            denominator_mode = "OffPoss × verified PACE"
+            per_game = lambda value: value / possessions * pace
+        else:
             continue
-        row = {"TEAM_ABBREVIATION": abbr, "SOURCE_OPPONENT_STATS": "PBP Stats get-totals"}
+
+        row = {
+            "TEAM_ABBREVIATION": abbr,
+            "SOURCE_OPPONENT_STATS": "PBP Stats get-totals",
+            "OPPONENT_STATS_DENOMINATOR": denominator_mode,
+        }
+        if pace is not None and 70.0 <= pace <= 115.0:
+            row["OPP_PACE"] = pace
         for provider_key, target in _OPPONENT_TOTAL_ALIASES.items():
-            value = _number(item.get(provider_key))
-            if value is None:
-                value = _number(item.get(provider_key.lower()))
+            value = first_number(item, (provider_key, provider_key.lower()))
             if value is None or value < 0:
                 continue
-            per_game = value / possessions * pace
+            rate = per_game(value)
             lower, upper = _OPPONENT_TOTAL_RANGES[target]
-            if lower <= per_game <= upper:
-                row[target] = per_game
+            if lower <= rate <= upper:
+                row[target] = rate
                 recognised.add(provider_key)
+
+        points = first_number(item, ("Points", "points", "PTS"))
+        if points is not None and possessions is not None and possessions > 0:
+            defensive_rating = 100.0 * points / possessions
+            if 80.0 <= defensive_rating <= 140.0:
+                row["DEF_RATING"] = defensive_rating
         if "OPP_FGA" not in row and "OPP_FG2A" in row and "OPP_FG3A" in row:
             row["OPP_FGA"] = row["OPP_FG2A"] + row["OPP_FG3A"]
         if "OPP_FGM" not in row and "OPP_FG2M" in row and "OPP_FG3M" in row:
@@ -245,24 +279,27 @@ def parse_pbpstats_opponent_totals(payload, team_stats, expected_teams=None):
             row["OPP_FG3_PCT"] = 100.0 * row["OPP_FG3M"] / row["OPP_FG3A"]
         if row.get("OPP_FGA", 0) > 0 and "OPP_FGM" in row:
             row["OPP_FG_PCT"] = 100.0 * row["OPP_FGM"] / row["OPP_FGA"]
-        if len(row) > 2:
+        if len(row) > 3:
             output.append(row)
+            normalization_by_team[abbr] = denominator_mode
 
     frame = pd.DataFrame(output)
+    received = int(frame["TEAM_ABBREVIATION"].nunique()) if not frame.empty else 0
+    covered = len(set(frame["TEAM_ABBREVIATION"]) & expected) if not frame.empty else 0
     meta = {
         "provider": "PBP Stats get-totals Type=Opponent",
-        "status": "OK" if expected and len(frame) >= len(expected) else (
-            "PARTIAL" if not frame.empty else "UNAVAILABLE"
-        ),
+        "status": "OK" if expected and covered == len(expected) else ("PARTIAL" if not frame.empty else "UNAVAILABLE"),
         "requested_teams": len(expected),
-        "received_teams": int(frame["TEAM_ABBREVIATION"].nunique()) if not frame.empty else 0,
+        "received_teams": received,
+        "teams_with_games_played": sum(v == "GamesPlayed" for v in normalization_by_team.values()),
+        "teams_with_possession_fallback": sum(v != "GamesPlayed" for v in normalization_by_team.values()),
+        "normalization_by_team": normalization_by_team,
         "recognized_provider_fields": sorted(recognised),
-        "output_metrics": sorted(c for c in frame.columns if c.startswith("OPP_")),
+        "output_metrics": sorted(c for c in frame.columns if c.startswith("OPP_") or c == "DEF_RATING"),
         "observed_columns": sorted(observed_keys)[:100],
         "errors": [],
     }
     return frame, meta
-
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_pbpstats_opponent_totals(season, team_stats, expected_teams=(), timeout_seconds=8):
