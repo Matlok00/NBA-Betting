@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 3.45
+# NBA EDGE ENGINE — Build 3.52
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -557,3 +557,11 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - `canonicalize_team_column` now coalesces duplicate column labels row-by-row, preserving the first non-null value and filling its gaps from later duplicates, before normalizing team abbreviations.
 - Added a module-version reload guard and a regression test with duplicate `PACE` and `TEAM_ABBREVIATION` labels.
 - Optional context sources returning no data should now leave empty coverage sets rather than abort the player projection pipeline.
+
+
+## Build 3.52 — null-safe team identity normalization
+- Team abbreviation normalization now handles actual nulls (None, NaN, pd.NA) and literal null tokens without converting them into fake team names such as NAN or NONE.
+- Invalid team identities remain empty and are rejected by the existing roster/team-universe validation instead of causing an exception during normalization.
+- Added regression tests for null-like scalar values and mixed team columns.
+- Bumped the team-normalization module guard so Streamlit reloads the corrected implementation after deployment.
+- This is an input-integrity fix; it does not infer a missing team or alter player performance projections.
