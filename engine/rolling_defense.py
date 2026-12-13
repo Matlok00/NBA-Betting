@@ -118,10 +118,22 @@ def build_rolling_archetype_defense_profile(
         **{"Game date": ("GAME_DATE", "min"), "Player count": ("PLAYER_ID", "nunique")}
     ).reset_index()
     game_rows = game_rows.sort_values("Game date")
-    selected = []
-    for _, group in game_rows.groupby("OPPONENT", sort=False):
-        selected.append(group.tail(window_games))
-    recent = pd.concat(selected, ignore_index=True) if selected else pd.DataFrame()
+    # Select N distinct opponent games first, then retain every archetype row
+    # belonging to those games. Tail(N) on game_rows would incorrectly count
+    # archetype rows rather than actual games.
+    opponent_events = (
+        game_rows[["OPPONENT", "EVENT_ID", "Game date"]]
+        .drop_duplicates(["OPPONENT", "EVENT_ID"])
+        .sort_values("Game date")
+    )
+    selected_events = []
+    for _, group in opponent_events.groupby("OPPONENT", sort=False):
+        selected_events.append(group.tail(window_games))
+    event_frame = pd.concat(selected_events, ignore_index=True) if selected_events else pd.DataFrame()
+    recent = game_rows.merge(
+        event_frame[["OPPONENT", "EVENT_ID"]].drop_duplicates(),
+        on=["OPPONENT", "EVENT_ID"], how="inner", validate="many_to_one"
+    ) if not event_frame.empty else pd.DataFrame()
     if recent.empty:
         empty_meta.update({"status": "NO RECENT GAMES", "log_rows": int(len(logs))})
         return pd.DataFrame(columns=columns), empty_meta
@@ -130,13 +142,18 @@ def build_rolling_archetype_defense_profile(
     rows = []
     for (opponent, archetype), group in recent.groupby(["OPPONENT", "Archetype"]):
         games = int(group["EVENT_ID"].nunique())
-        player_mask = (logs["OPPONENT"] == opponent) & (logs["Archetype"] == archetype)
-        player_ids = int(logs.loc[player_mask, "PLAYER_ID"].nunique())
+        event_ids = set(group["EVENT_ID"].astype(str))
+        player_mask = (
+            (logs["OPPONENT"] == opponent) & (logs["Archetype"] == archetype)
+            & logs["EVENT_ID"].astype(str).isin(event_ids)
+        )
+        recent_player_logs = logs.loc[player_mask]
+        player_ids = int(recent_player_logs["PLAYER_ID"].nunique())
         row = {
             "Opponent": opponent,
             "Archetype": archetype,
             "Games in window": games,
-            "Player-games": int(group["Player count"].sum()),
+            "Player-games": int(len(recent_player_logs)),
             "Players": player_ids,
             "Window start": str(group["Game date"].min().date()),
             "Window end": str(group["Game date"].max().date()),
