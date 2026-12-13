@@ -32,7 +32,8 @@ from engine.model import calculate_edges
 from engine.backtest import walk_forward_backtest, apply_empirical_volatility
 from engine.ranking import build_candidate_shortlist
 from engine.matchups import (
-    summarize_player_defenders, summarize_playtype_matchups, apply_matchup_enrichment
+    summarize_player_defenders, summarize_playtype_matchups, apply_matchup_enrichment,
+    match_playtype_players_to_espn
 )
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
                           canonicalize_team_column)
@@ -1025,7 +1026,7 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
                     )
                     player_offense = playtype_payload.get("player_offense", pd.DataFrame())
                     team_defense_playtypes = playtype_payload.get("team_defense", pd.DataFrame())
-                    matched_playtype, playtype_match_report = match_recent_to_espn(
+                    matched_playtype, playtype_match_report = match_playtype_players_to_espn(
                         roster_for_matchups, player_offense
                     )
                     playtype_summary = summarize_playtype_matchups(
