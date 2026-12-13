@@ -479,6 +479,15 @@ if games:
 projections=st.session_state.projections
 if not projections.empty:
     st.success(f"Utworzono {len(projections)} projekcji dla {st.session_state.player_count} zawodników.")
+    roster_quality = st.session_state.get("data_quality", {})
+    if roster_quality.get("missing_teams") or roster_quality.get("rows_dropped", 0):
+        st.warning(
+            "Kontrola rosterów wykryła niepełne lub odrzucone dane. "
+            + ("Brakujące drużyny: " + ", ".join(roster_quality.get("missing_teams", [])) + ". "
+               if roster_quality.get("missing_teams") else "")
+            + "Odrzucone rekordy: " + str(roster_quality.get("rows_dropped", 0))
+            + ". Nie traktuj shortlisty jako pełnego skanu kolejki."
+        )
     inj_meta = st.session_state.get("injury_meta", {})
     team_ready = st.session_state.get("team_stats_count", 0) > 0 and st.session_state.get("opponent_stats_count", 0) > 0
     st.warning(
