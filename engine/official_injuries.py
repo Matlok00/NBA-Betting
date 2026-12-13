@@ -69,11 +69,11 @@ def discover_latest_report_url(now=None, session=requests):
 
     # The CDN has used 15-minute timestamped filenames since December 2025.
     rounded = now.replace(minute=(now.minute // 15) * 15, second=0, microsecond=0)
-    for offset in range(16):
+    for offset in range(8):
         stamp = rounded - timedelta(minutes=15 * offset)
         url = NBA_PDF_PREFIX + f"Injury-Report_{stamp:%Y-%m-%d_%I_%M%p}.pdf"
         try:
-            response = session.get(url, headers=HEADERS, timeout=(3, 6), stream=True)
+            response = session.get(url, headers=HEADERS, timeout=(2, 3), stream=True)
             try:
                 response.raise_for_status()
                 first = next(response.iter_content(chunk_size=64), b"")
