@@ -235,6 +235,19 @@ hr{border-color:#39264d}
 def stamp():
     return datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%Y-%m-%d %H:%M:%S %Z")
 
+def reset_diagnostics():
+    defaults = {
+        "data_quality": {}, "injury_meta": {}, "rotation_meta": {},
+        "recent5_count": 0, "recent10_count": 0, "recent_match": {},
+        "recent_fallback_meta": {}, "team_stats_count": 0, "opponent_stats_count": 0,
+        "team_data_errors": [], "nba_timings": {}, "recent_errors": [],
+        "source_errors": [], "player_count": 0, "team_id_count": 0,
+        "player_columns": [], "unresolved_teams": [],
+    }
+    for key, value in defaults.items():
+        st.session_state[key] = value.copy() if isinstance(value, (dict, list)) else value
+
+
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
 st.caption("Build 3.3 • Expanded Player Props • composite markets • diagnostic report")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
@@ -251,6 +264,7 @@ if "projections" not in st.session_state: st.session_state.projections=pd.DataFr
 if "generation_attempted" not in st.session_state: st.session_state.generation_attempted=False
 
 if st.button("⚡ SKANUJ CAŁĄ KOLEJKĘ",use_container_width=True):
+    reset_diagnostics()
     try:
         st.session_state.games=ensure_slate_team_ids(fetch_espn_slate(game_date.strftime("%Y%m%d")))
         st.session_state.projections=pd.DataFrame()
@@ -271,6 +285,7 @@ if games:
     st.dataframe(pd.DataFrame([{"Mecz":f"{g.get('away','?')} @ {g.get('home','?')}","Status":g.get("status",""),"Start":g.get("start","")} for g in games]),use_container_width=True,hide_index=True)
     st.divider()
     if st.button("GENERUJ PROJEKCJE DLA TEJ KOLEJKI",use_container_width=True):
+        reset_diagnostics()
         st.session_state.generation_attempted=True
         st.session_state.projections=pd.DataFrame()
         team_ids=[]
