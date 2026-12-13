@@ -167,7 +167,7 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - Official NBA report discovery no longer uses hardcoded dated PDF URLs. It scrapes the NBA injury-report index, selects the newest report not later than the current US Eastern time, and falls back to a bounded 15-minute CDN filename search.
 - The PDF parser extracts structured team/player/status/reason rows and normalises NBA's "Last, First" player names for matching with ESPN.
 - ESPN and NBA official designations are reconciled by normalised player name + team. Matching statuses retain both source labels; disagreements become `CONFLICTING` and are excluded from recommendations until resolved.
-- If one provider is unavailable, the other remains visible as `PARTIALLY VERIFIED`; if both are unavailable, availability is `NO DATA`. A missing row is never converted into AVAILABLE.
+- If one provider is unavailable, the other remains visible as `PARTIALLY VERIFIED`; a player's status from only one provider is shortlist-only. A player can reach the bookmaker line-check stage only when both providers report the same designation. Disagreements are excluded; if both providers are unavailable, availability is `NO DATA`. A missing row is never converted into AVAILABLE.
 - UI diagnostics show the status of each provider and link to the exact official PDF used.
 - Offline tests cover dynamic URL selection, future-report rejection, PDF table parsing, source agreement/conflict and outage handling.
 - This build verifies designations from two sources; it does not yet backfill historical injury states or independently verify every player not listed in either feed.
