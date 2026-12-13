@@ -15,6 +15,7 @@ ROLLING_DEFENSE_VERSION = 1
 DEFAULT_WINDOW_GAMES = 10
 MIN_WINDOW_GAMES = 5
 MIN_PLAYERS = 3
+MIN_BASELINE_OPPONENTS = 8
 MAX_RAW_DEVIATION = 0.25
 MAX_SHRUNK_DEVIATION = 0.06
 
@@ -39,7 +40,7 @@ def build_rolling_archetype_defense_profile(
     """
     columns = [
         "Opponent", "Archetype", "Games in window", "Player-games", "Players",
-        "Window start", "Window end", "Status", "Sample reliability",
+        "Baseline opponents", "Window start", "Window end", "Status", "Sample reliability",
     ]
     for market in MARKET_MAP:
         columns.extend([
@@ -139,6 +140,7 @@ def build_rolling_archetype_defense_profile(
         return pd.DataFrame(columns=columns), empty_meta
 
     league = recent.groupby("Archetype")[metrics].mean()
+    baseline_opponents = recent.groupby("Archetype")["OPPONENT"].nunique().to_dict()
     rows = []
     for (opponent, archetype), group in recent.groupby(["OPPONENT", "Archetype"]):
         games = int(group["EVENT_ID"].nunique())
@@ -149,18 +151,28 @@ def build_rolling_archetype_defense_profile(
         )
         recent_player_logs = logs.loc[player_mask]
         player_ids = int(recent_player_logs["PLAYER_ID"].nunique())
+        baseline_n = int(baseline_opponents.get(archetype, 0))
+        enough_matchup = games >= min_team_games and player_ids >= min_players
+        enough_baseline = baseline_n >= MIN_BASELINE_OPPONENTS
         row = {
             "Opponent": opponent,
             "Archetype": archetype,
             "Games in window": games,
             "Player-games": int(len(recent_player_logs)),
             "Players": player_ids,
+            "Baseline opponents": baseline_n,
             "Window start": str(group["Game date"].min().date()),
             "Window end": str(group["Game date"].max().date()),
-            "Status": "SUFFICIENT SAMPLE" if games >= min_team_games and player_ids >= min_players
-                      else "INSUFFICIENT SAMPLE",
-            "Sample reliability": round(min(1.0, games / float(window_games))
-                                         * min(1.0, player_ids / float(min_players)), 3),
+            "Status": (
+                "SUFFICIENT SAMPLE" if enough_matchup and enough_baseline
+                else "LIMITED LEAGUE BASELINE" if enough_matchup
+                else "INSUFFICIENT MATCHUP SAMPLE"
+            ),
+            "Sample reliability": round(
+                min(1.0, games / float(window_games))
+                * min(1.0, player_ids / float(min_players))
+                * min(1.0, baseline_n / float(MIN_BASELINE_OPPONENTS)), 3
+            ),
         }
         baseline = league.loc[archetype]
         for market, stat in MARKET_MAP.items():
@@ -190,6 +202,10 @@ def build_rolling_archetype_defense_profile(
         "window_games": window_games,
         "min_team_games": min_team_games,
         "min_players": min_players,
+        "min_baseline_opponents": MIN_BASELINE_OPPONENTS,
+        "baseline_opponents_by_archetype": {
+            str(k): int(v) for k, v in baseline_opponents.items()
+        },
         "as_of_date_exclusive": str(as_of_date),
         "sample_scope": "Observed per-player-game rates; current slate roster players only, not full team totals.",
         "future_rows_excluded": int((pd.to_datetime(game_logs["GAME_DATE"], errors="coerce", utc=True) >= cutoff).sum()),
@@ -205,7 +221,7 @@ def attach_rolling_archetype_defense_context(projections, roster_with_roles, pro
     result = projections.copy()
     derived = [
         "Recent archetype defense status", "Recent archetype defense games",
-        "Recent archetype defense players",
+        "Recent archetype defense players", "Recent archetype baseline opponents",
     ] + [f"Recent Archetype {market} factor" for market in MARKET_MAP]
     result = result.drop(columns=derived, errors="ignore")
     if profile is None or profile.empty:
