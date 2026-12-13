@@ -470,7 +470,7 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - This improves historical evaluation correctness; it does not itself establish a positive edge or calibrated probability.
 
 
-## Build 3.39 — Chronological probability-calibration research
+## Build 3.40 — Robust chronological probability-calibration gates
 - Historical bookmaker validation now splits each market/bookmaker chronologically: earliest 60% of distinct game dates for Platt logistic calibration, latest 40% for untouched holdout evaluation.
 - Pushes are excluded from binary OVER/UNDER calibration because the modeled probability is conditional on a decisive outcome.
 - Reports training/holdout counts and date boundaries, fitted intercept/slope, raw vs calibrated Brier/log loss/ECE, and Brier improvement.
