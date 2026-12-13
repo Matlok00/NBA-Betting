@@ -5,7 +5,7 @@ GS; NBA Stats: WAS, UTA, NOP, NYK, SAS, GSW). Everything in the app is
 normalised to the NBA Stats style so that frames from both sources can be joined.
 """
 
-TEAM_NORMALIZATION_VERSION = 2
+TEAM_NORMALIZATION_VERSION = 3
 
 # ESPN team IDs are stable.
 ESPN_TEAM_IDS = {
@@ -33,7 +33,19 @@ TEAM_ABBR_BY_ESPN_ID = {
 
 
 def canonical_team_abbr(value):
-    abbr = str(value or "").upper().strip()
+    """Normalize a scalar team label; null-like values stay empty, never 'NAN'."""
+    import pandas as pd
+
+    if value is None:
+        return ""
+    try:
+        if pd.isna(value):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    abbr = str(value).upper().strip()
+    if abbr.lower() in {"", "nan", "none", "null", "<na>", "nat"}:
+        return ""
     return TEAM_ALIASES.get(abbr, abbr)
 
 
