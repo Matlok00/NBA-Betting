@@ -14,7 +14,7 @@ if (not hasattr(source_module, "fetch_espn_player_recent_form")
 from engine.budget import run_within_budget
 from engine.data_quality import validate_player_roster
 from engine.injuries import apply_availability, fetch_espn_injuries, reconcile_injury_sources
-from engine.official_injuries import fetch_official_injury_report
+import engine.official_injuries as official_injury_module
 from engine.players import match_recent_to_espn
 from engine.rotation import estimate_rotation_adjustments
 from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
@@ -69,7 +69,7 @@ def fetch_injuries_cached():
 
 @st.cache_data(ttl=300, show_spinner=False)
 def fetch_official_injuries_cached():
-    return fetch_official_injury_report()
+    return official_injury_module.fetch_official_injury_report()
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_espn_player_baselines(team_ids, season_year):
