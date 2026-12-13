@@ -76,7 +76,7 @@ def build_position_defense_profile(game_logs, roster,
     stats = list(MARKETS.values())
     logs = game_logs.copy()
     logs["PLAYER_ID"] = logs["PLAYER_ID"].astype(str)
-    logs["OPPONENT"] = logs["OPPONENT"].map(canonical_team_abbr)
+    logs["OPPONENT"] = logs["OPPONENT"].fillna("").map(canonical_team_abbr)
     logs["EVENT_ID"] = logs["EVENT_ID"].astype(str)
     logs = logs.merge(positions[["PLAYER_ID", "Position"]], on="PLAYER_ID",
                       how="inner", validate="many_to_one")
