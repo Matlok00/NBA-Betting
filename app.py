@@ -984,6 +984,122 @@ if not st.session_state.get("projections", pd.DataFrame()).empty:
         st.info("Brak zawodników z potwierdzoną dostępnością do kalkulatora.")
     else:
         st.divider()
+        st.subheader("Zaawansowana analiza defensywy i matchupów")
+        st.caption("Pobiera historyczne bezpośrednie matchup-y obrońca–atakujący oraz Synergy PPP dla PnR ball-handler, PnR roll-man, transition, spot-up i isolation. To kontekst historyczny, nie gwarancja przypisania obrońcy na najbliższy mecz.")
+        matchup_meta = st.session_state.get("matchup_meta", {}) or {}
+        matchup_disabled = matchup_meta.get("status") == "APPLIED"
+        if st.button("ANALIZUJ MATCHUPY DEFENSYWNE", use_container_width=True,
+                     disabled=matchup_disabled):
+            team_matchups = []
+            for game in st.session_state.get("games", []):
+                away = canonical_team_abbr(game.get("away"))
+                home = canonical_team_abbr(game.get("home"))
+                if away and home:
+                    team_matchups.extend([(away, home), (home, away)])
+            roster_for_matchups = st.session_state.get("current_roster", pd.DataFrame())
+            try:
+                with st.spinner("Pobieram bezpośrednie matchup-y i Synergy play-type defense..."):
+                    from concurrent.futures import ThreadPoolExecutor
+                    with ThreadPoolExecutor(max_workers=2) as matchup_pool:
+                        direct_future = matchup_pool.submit(
+                            fetch_nba_season_matchups, tuple(team_matchups),
+                            season_for_date(game_date), max_workers=12, budget_seconds=10
+                        )
+                        playtype_future = matchup_pool.submit(
+                            fetch_nba_playtype_context, season_for_date(game_date),
+                            max_workers=10, budget_seconds=10
+                        )
+                        direct_matchups = direct_future.result()
+                        playtype_payload = playtype_future.result()
+                    defender_summary, defender_details = summarize_player_defenders(
+                        direct_matchups, roster_for_matchups,
+                        min_matchup_minutes=8, min_partial_possessions=10, top_n=3
+                    )
+                    player_offense = playtype_payload.get("player_offense", pd.DataFrame())
+                    team_defense_playtypes = playtype_payload.get("team_defense", pd.DataFrame())
+                    matched_playtype, playtype_match_report = match_recent_to_espn(
+                        roster_for_matchups, player_offense
+                    )
+                    playtype_summary = summarize_playtype_matchups(
+                        matched_playtype, team_defense_playtypes,
+                        st.session_state.get("projections", pd.DataFrame()),
+                        min_player_possessions=15, min_defense_possessions=30,
+                        min_playtypes=3
+                    )
+                    enriched, enrichment_meta = apply_matchup_enrichment(
+                        st.session_state.get("projections", pd.DataFrame()),
+                        defender_summary, playtype_summary
+                    )
+                    direct_meta = {
+                        "status": direct_matchups.attrs.get("status", "NO DATA"),
+                        "requested_pairs": direct_matchups.attrs.get("requested_pairs", 0),
+                        "received_pairs": direct_matchups.attrs.get("received_pairs", 0),
+                        "rows": int(len(direct_matchups)),
+                        "errors": direct_matchups.attrs.get("errors", []),
+                    }
+                    playtype_meta = playtype_payload.get("meta", {})
+                    st.session_state["projections"] = enriched
+                    st.session_state["matchup_details"] = defender_details
+                    st.session_state["matchup_playtype_details"] = playtype_summary
+                    st.session_state["matchup_meta"] = {
+                        **enrichment_meta,
+                        "status": enrichment_meta.get("status", "NO MATCHUP DATA"),
+                        "direct": direct_meta,
+                        "playtype": playtype_meta,
+                        "playtype_players_matched": int(playtype_match_report.get("matched", 0)),
+                        "player_playtype_rows": int(len(player_offense)),
+                        "team_playtype_rows": int(len(team_defense_playtypes)),
+                    }
+                    st.rerun()
+            except Exception as exc:
+                st.session_state["matchup_meta"] = {
+                    "status": "ERROR", "errors": [f"{type(exc).__name__}: {exc}"]
+                }
+        matchup_meta = st.session_state.get("matchup_meta", {}) or {}
+        if matchup_meta:
+            m1, m2, m3, m4 = st.columns(4)
+            direct_meta = matchup_meta.get("direct", {})
+            playtype_meta = matchup_meta.get("playtype", {})
+            m1.metric("Matchup rows", direct_meta.get("rows", 0))
+            m2.metric("Gracze z historycznym obrońcą", matchup_meta.get("defender_players", 0))
+            m3.metric("Gracze z Synergy", matchup_meta.get("playtype_players_matched", 0))
+            m4.metric("PTS z korektą PPP", matchup_meta.get("pts_adjusted", 0))
+            st.caption(
+                "Źródło direct matchup: " + str(direct_meta.get("status", "NO DATA"))
+                + " · Synergy: " + str(playtype_meta.get("status", "NO DATA"))
+                + " · dopasowanie graczy: " + str(matchup_meta.get("playtype_players_matched", 0))
+            )
+            if direct_meta.get("errors") or playtype_meta.get("errors") or matchup_meta.get("errors"):
+                with st.expander("Błędy źródeł matchupowych"):
+                    for error in (direct_meta.get("errors", []) + playtype_meta.get("errors", [])
+                                  + matchup_meta.get("errors", []))[:20]:
+                        st.write("• " + str(error))
+            matchup_details = st.session_state.get("matchup_details", pd.DataFrame())
+            if not matchup_details.empty:
+                with st.expander("Bezpośrednie historyczne matchup-y obrońca–atakujący", expanded=True):
+                    st.dataframe(
+                        matchup_details[[
+                            "PLAYER_ID", "Defender", "Defender team",
+                            "Historical matchup minutes", "Historical matchup possessions",
+                            "Historical matchup games", "Historical matchup FG%",
+                            "Historical matchup 3P%", "Historical defender rank"
+                        ]].round(2),
+                        use_container_width=True, hide_index=True
+                    )
+            playtype_details = st.session_state.get("matchup_playtype_details", pd.DataFrame())
+            if not playtype_details.empty:
+                with st.expander("Synergy — obrona rywala według play-type"):
+                    st.dataframe(
+                        playtype_details[[
+                            "Player ID", "Opponent", "Playtype coverage list",
+                            "Playtype weighted opponent PPP", "Playtype weighted league PPP",
+                            "Playtype matchup raw ratio", "Playtype matchup factor",
+                            "Playtype player possessions", "Playtype defense possessions"
+                        ]].round(3),
+                        use_container_width=True, hide_index=True
+                    )
+            st.warning("Top defender oznacza obrońcę z największym historycznym czasem matchupowym, a nie potwierdzonego kryjącego na dzisiejszy mecz. Synergy wpływa wyłącznie na PTS, z korektą ograniczoną do ±2%; nie jest to skalibrowany efekt przyczynowy. Dane drop/switch nie są dostępne w tym feedzie.")
+        st.divider()
         st.subheader("Ranking matchupów — shortlist 10 kandydatów")
         shortlist = build_candidate_shortlist(st.session_state["projections"], limit=10)
         if shortlist.empty:
