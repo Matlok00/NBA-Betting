@@ -15,7 +15,8 @@ from engine.budget import run_within_budget
 from engine.injuries import apply_availability, fetch_espn_injuries
 from engine.players import match_recent_to_espn
 from engine.rotation import estimate_rotation_adjustments
-from engine.teams import ESPN_TEAM_IDS, canonical_team_abbr, canonicalize_team_column
+from engine.teams import (ESPN_TEAM_IDS, TEAM_ABBR_BY_ESPN_ID, canonical_team_abbr,
+                          canonicalize_team_column)
 
 # Streamlit keeps imported modules in memory across redeploys, so an older engine.projections
 # can survive an update and crash with a signature mismatch. Reload it if it is older than
@@ -118,7 +119,13 @@ def fetch_espn_player_baselines(team_ids, season_year):
 
     def fetch_roster(team_id):
         roster = get_json(f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{team_id}/roster")
-        team_abbr = (roster.get("team") or {}).get("abbreviation", "")
+        team_abbr = canonical_team_abbr((roster.get("team") or {}).get("abbreviation", ""))
+        expected_team = TEAM_ABBR_BY_ESPN_ID.get(str(team_id))
+        if expected_team and team_abbr != expected_team:
+            raise ValueError(
+                f"Roster team mismatch: requested ESPN team {team_id} ({expected_team}), "
+                f"response returned {team_abbr or 'NO ABBREVIATION'}"
+            )
         athletes = roster.get("athletes") or []
         found = []
         for athlete in athletes:
@@ -140,6 +147,23 @@ def fetch_espn_player_baselines(team_ids, season_year):
                 athletes.extend(future.result())
             except Exception as exc:
                 errors.append(f"Team {tid}: {type(exc).__name__}: {exc}")
+
+    # A traded player can briefly appear in two provider rosters. Never duplicate the
+    # same ESPN athlete ID across teams: that would create conflicting team/opponent
+    # assignments and contaminate injury/rotation joins.
+    by_player_id = {}
+    for item in athletes:
+        by_player_id.setdefault(str(item[0]), []).append(item)
+    conflicting_ids = {
+        pid for pid, items in by_player_id.items()
+        if len({canonical_team_abbr(item[2]) for item in items}) > 1
+    }
+    if conflicting_ids:
+        errors.append(
+            f"Roster identity conflict: {len(conflicting_ids)} ESPN player IDs appeared "
+            "under multiple teams and were excluded."
+        )
+    athletes = [items[0] for pid, items in by_player_id.items() if pid not in conflicting_ids]
 
     season_start = int(str(season_year).split("-")[0])
     end_year = season_start + 1
