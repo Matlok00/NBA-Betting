@@ -406,3 +406,12 @@ PRA / PR / PA are arithmetic sums of PTS / REB / AST projections. They are usefu
 - App module reload gate updated to adapter version 5; diagnostic output exposes whether opponent-total failures are retryable.
 - Added regression tests proving repeated calls retry both team/opponent context requests and opponent totals after simulated read timeouts.
 - This improves recovery from transient provider outages; it does not make PBP Stats available when the provider itself times out.
+
+
+## Build 3.32 — ESPN team-stat schema recovery
+
+- ESPN's current team-stat payload exposes labels such as `Assists Per Game`, `Blocks Per Game`, and `Average Field Goals Attempted`. The parser now recognizes explicit per-game/average team box-score rates.
+- When ESPN omits `perGameValue`, the generic `value` field is accepted only if the statistic label itself explicitly denotes a per-game or average rate. Generic season totals remain rejected.
+- Extracted team offense/volume fields are namespaced as `TEAM_*`; they are not mislabeled as opponent-allowed defense and are not used to invent defensive matchup factors.
+- ESPN status now remains `PARTIAL` unless every requested team has both pace and opponent-defense coverage. Diagnostics separately show pace coverage, defensive coverage, and recognized team per-game metrics.
+- Added parser regression tests for explicit-rate labels and rejection of generic totals.
