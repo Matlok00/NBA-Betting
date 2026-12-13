@@ -183,3 +183,35 @@ def test_readiness_requires_high_confidence_minutes_and_confirmed_availability()
     limited = apply_availability(pd.DataFrame([base]), injuries, feed_ok=True).iloc[0]
     assert "MINUTES CONFIDENCE NOT HIGH" in limited["Recommendation status"]
     assert limited["Recommendation status"].startswith("SHORTLIST ONLY")
+
+
+
+def test_single_source_availability_cannot_be_ready_for_bookmaker_check():
+    base = {
+        **proj("Healthy Guy", "999", "LAL"),
+        "Projection quality": "CONTEXTUAL — TRACKING NOT AVAILABLE",
+        "Minutes confidence": "HIGH — SEASON + L10",
+    }
+    injuries = pd.DataFrame([{
+        "PLAYER_ID": "999", "PLAYER_NAME": "Healthy Guy", "TEAM_ABBREVIATION": "LAL",
+        "STATUS_RAW": "Available", "STATUS": "AVAILABLE", "DETAIL": "",
+        "SOURCE": "ESPN injuries feed", "FETCHED_AT": "t",
+    }])
+    row = apply_availability(pd.DataFrame([base]), injuries, feed_ok=True).iloc[0]
+    assert row["Recommendation status"].startswith("SHORTLIST ONLY")
+    assert "SINGLE-SOURCE AVAILABILITY" in row["Recommendation status"]
+
+
+def test_matching_dual_source_availability_can_reach_line_check():
+    base = {
+        **proj("Healthy Guy", "999", "LAL"),
+        "Projection quality": "CONTEXTUAL — TRACKING NOT AVAILABLE",
+        "Minutes confidence": "HIGH — SEASON + L10",
+    }
+    injuries = pd.DataFrame([{
+        "PLAYER_ID": "999", "PLAYER_NAME": "Healthy Guy", "TEAM_ABBREVIATION": "LAL",
+        "STATUS_RAW": "Available", "STATUS": "AVAILABLE", "DETAIL": "",
+        "SOURCE": "ESPN + NBA Official Injury Report", "FETCHED_AT": "t",
+    }])
+    row = apply_availability(pd.DataFrame([base]), injuries, feed_ok=True).iloc[0]
+    assert row["Recommendation status"] == "READY FOR BOOKMAKER LINE CHECK — DUAL SOURCE"
