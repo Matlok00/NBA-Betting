@@ -12,13 +12,13 @@ if not hasattr(source_module, "fetch_espn_player_recent_form"):
     importlib.reload(source_module)
 from engine.budget import run_within_budget
 from engine.injuries import apply_availability, fetch_espn_injuries
-from engine.players import match_recent_to_espn
+from engine.players import match_recent_to_espn\nfrom engine.rotation import estimate_rotation_adjustments
 from engine.teams import ESPN_TEAM_IDS, canonical_team_abbr, canonicalize_team_column
 
 # Streamlit keeps imported modules in memory across redeploys, so an older engine.projections
 # can survive an update and crash with a signature mismatch. Reload it if it is older than
 # this app expects (no Streamlit calls here: set_page_config must stay the first one).
-REQUIRED_PROJECTION_API = 8
+REQUIRED_PROJECTION_API = 9
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     importlib.reload(projections_module)
 build_player_projections = projections_module.build_player_projections
@@ -31,7 +31,7 @@ season_for_date = getattr(source_module, "season_for_date", None)
 # Total time the scan waits for all NBA Stats tables together (they run in parallel).
 NBA_STATS_BUDGET_SECONDS = 45
 NBA_STATS_SOURCE_VERSION = getattr(source_module, "NBA_STATS_ADAPTER_VERSION", "UNKNOWN")
-fetch_espn_player_recent_form = getattr(source_module, "fetch_espn_player_recent_form", None)
+fetch_espn_player_recent_form = getattr(source_module, "fetch_espn_player_recent_form", None)\nfetch_espn_rotation_game_logs = getattr(source_module, "fetch_espn_rotation_game_logs", None)
 
 # ESPN team IDs and abbreviation normalisation live in engine/teams.py. The ID map
 # also repairs older cached slate adapters that omit away_id/home_id.
@@ -208,7 +208,7 @@ def stamp():
     return datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%Y-%m-%d %H:%M:%S %Z")
 
 st.markdown('<div class="hero"><div class="eyebrow">PLAYER PROPS • MATCHUP PROJECTIONS</div><div class="hero-title">🏀 NBA EDGE ENGINE</div><div class="hero-sub">Skan kolejki • statystyki ESPN • projekcje modelu</div></div>', unsafe_allow_html=True)
-st.caption("Build 3.0 • Minutes & Rotation Engine • sample-aware minute projections")
+st.caption("Build 3.1 • Injury Redistribution Engine • historical rotation signals")
 if getattr(projections_module, "PROJECTION_API_VERSION", 0) < REQUIRED_PROJECTION_API:
     st.error("Moduł projekcji w pamięci jest nieaktualny i nie dał się przeładować. "
              "Użyj „Manage app” → „Reboot app” w menu Streamlit.")
@@ -391,18 +391,46 @@ if games:
                         st.session_state.team_stats_count = len(team_stats)
                         st.session_state.opponent_stats_count = len(opponent_stats)
 
-                        result=build_player_projections(
-                            players, recent_stats_5=recent5, recent_stats_10=recent10,
-                            team_stats=team_stats, opponent_by_team=opponents,
-                            opponent_stats=opponent_stats
-                        )
-
-                        # Availability gate: OUT / DOUBTFUL / QUESTIONABLE are excluded from recommendations.
+                        # Current availability is fetched before projection so only confirmed OUT
+                        # teammates can trigger a historical rotation scenario.
                         with st.spinner("Sprawdzam kontuzje (ESPN)..."):
                             injuries, injury_meta = fetch_injuries_cached()
                         injury_meta = dict(injury_meta)
                         injury_meta["game_date"] = game_date.isoformat()
                         st.session_state.injury_meta = injury_meta
+
+                        rotation_adjustments, rotation_meta = {}, {
+                            "status": "NO DATA", "history_rows": 0, "team_games": 0,
+                            "teams_with_history": 0, "adjusted_players": 0, "out_players": 0,
+                            "method": "ESPN rotation logs unavailable",
+                        }
+                        if fetch_espn_rotation_game_logs is not None and not players.empty:
+                            rotation_records = tuple(
+                                (str(row["PLAYER_ID"]), str(row["PLAYER_NAME"]),
+                                 str(row["TEAM_ABBREVIATION"]))
+                                for _, row in players.drop_duplicates("PLAYER_ID").iterrows()
+                                if str(row.get("PLAYER_ID", "")).strip()
+                            )
+                            with st.spinner(f"Analizuję historyczne rotacje ESPN ({len(rotation_records)} zawodników)..."):
+                                rotation_logs, rotation_fetch_meta = fetch_espn_rotation_game_logs(
+                                    rotation_records, season_year, max_workers=24, budget_seconds=35
+                                )
+                            rotation_adjustments, rotation_meta = estimate_rotation_adjustments(
+                                rotation_logs, players, injuries, as_of_date=game_date,
+                                feed_ok=injury_meta.get("status") == "OK"
+                            )
+                            rotation_meta = dict(rotation_meta)
+                            rotation_meta["fetch"] = rotation_fetch_meta
+                        st.session_state.rotation_meta = rotation_meta
+
+                        result=build_player_projections(
+                            players, recent_stats_5=recent5, recent_stats_10=recent10,
+                            team_stats=team_stats, opponent_by_team=opponents,
+                            opponent_stats=opponent_stats,
+                            minute_adjustments=rotation_adjustments
+                        )
+
+                        # Availability gate: injury statuses and historical rotation evidence stay separate.
                         result = apply_availability(result, injuries, players=players,
                                                     feed_ok=injury_meta.get("status") == "OK")
 
