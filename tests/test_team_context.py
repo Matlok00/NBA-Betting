@@ -49,3 +49,36 @@ def test_unknown_or_missing_metrics_remain_missing():
     )
     assert list(team) == ["TEAM_ABBREVIATION"]
     assert list(opponent) == ["TEAM_ABBREVIATION"]
+
+
+
+def test_parse_espn_alternate_schema_and_metric_aliases():
+    payload = {
+        "results": {
+            "splits": {
+                "categories": [
+                    {"stats": [
+                        {"name": "paceFactor", "displayName": "Pace Factor",
+                         "per_game_value": "99.4"},
+                        {"name": "defensiveEfficiency", "display_name": "Defensive Efficiency",
+                         "per_game_display_value": "111.8"},
+                        {"name": "pointsAgainst", "perGameDisplayValue": "108.2"},
+                    ]}
+                ]
+            }
+        }
+    }
+    team, opponent = parse_espn_team_context(payload, "DEN")
+    assert team["PACE"] == pytest.approx(99.4)
+    assert team["DEF_RATING"] == pytest.approx(111.8)
+    assert opponent["OPP_PTS"] == pytest.approx(108.2)
+
+
+def test_parser_does_not_use_generic_display_value_as_per_game():
+    payload = {"stats": [
+        {"name": "pace", "value": 99.1, "displayValue": "99.1"},
+        {"name": "pointsAgainst", "value": 800, "displayValue": "800"},
+    ]}
+    team, opponent = parse_espn_team_context(payload, "MIA")
+    assert "PACE" not in team
+    assert "OPP_PTS" not in opponent
