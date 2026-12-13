@@ -66,8 +66,13 @@ INJURIES = {"injuries": [{"id": "13", "injuries": [
 def patched(monkeypatch):
     import requests
     import streamlit as st
+    import engine.official_injuries as official_injuries
     st.cache_data.clear()
     monkeypatch.setattr(requests, "get", fake_requests_get)
+    monkeypatch.setattr(official_injuries, "fetch_official_injury_report", lambda: (
+        pd.DataFrame(columns=["PLAYER_ID", "PLAYER_NAME", "TEAM_ABBREVIATION", "STATUS_RAW",
+                              "STATUS", "DETAIL", "SOURCE", "FETCHED_AT"]),
+        {"status": "UNAVAILABLE", "fetched_at": "t", "rows": 0, "url": "", "error": "mocked"}))
     monkeypatch.setattr(sources, "fetch_espn_slate", lambda d: [
         {"away": "LAL", "home": "DEN", "away_id": "13", "home_id": "7", "status": "Scheduled", "start": ""}])
     monkeypatch.setattr(sources, "fetch_nba_player_recent_stats", nba_recent)
@@ -162,7 +167,7 @@ def test_injury_feed_outage_is_loud_and_does_not_mark_players_healthy(patched):
         {"status": "UNAVAILABLE", "fetched_at": "t", "rows": 0, "error": "boom"}))
     at = run_scan(None)
     assert not at.exception, [e.value for e in at.exception]
-    assert any("Feed kontuzji ESPN jest niedostępny" in e.value for e in at.error)
+    assert any("Nie udało się pobrać ani ESPN injuries feed" in e.value for e in at.error)
     proj = at.session_state["projections"]
     assert set(proj["Availability"]) == {"NO DATA"}
     assert not proj["Eligible"].any()
