@@ -303,7 +303,7 @@ def test_player_tracking_opportunities_are_shadow_only_until_oos_validation():
     assert reb["Opportunity shadow status"] == "SHADOW ONLY — NOT VALIDATED OOS"
     assert ast["Projection"] == base_rows["AST"]["Projection"]
     assert reb["Projection"] == base_rows["REB"]["Projection"]
-    assert "OPPORTUNITY SHADOW ONLY" in ast["Projection quality"]
+    assert ast["Opportunity shadow status"] == "SHADOW ONLY — NOT VALIDATED OOS"
 
 
 def test_tracking_with_insufficient_sample_does_not_change_projection():
