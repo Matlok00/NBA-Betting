@@ -8,6 +8,9 @@ import math
 import numpy as np
 import pandas as pd
 
+from .minutes import project_minutes
+from .projections import _rate_projection, _shot_opportunity_projection
+
 BASE_MARKETS = {
     "PTS": "PTS", "REB": "REB", "AST": "AST", "3PM": "FG3M",
     "FGA": "FGA", "STL": "STL", "BLK": "BLK",
@@ -34,40 +37,98 @@ def _market_history(history, market):
     return frame.sum(axis=1, min_count=len(components)).dropna()
 
 
-def _project_from_history(history, market, window):
-    """Estimate per-minute production and minutes from prior games only."""
-    sample = history.tail(window).copy()
-    if "MIN" not in sample:
-        return None
-    minutes = _finite_series(sample, "MIN")
-    if len(minutes) < 2:
-        return None
-    stat_values = _market_history(sample, market)
-    paired = pd.concat([minutes.rename("MIN"), stat_values.rename("STAT")], axis=1).dropna()
-    paired = paired[paired["MIN"] > 0]
-    if len(paired) < 2:
-        return None
-    last5 = paired.tail(5)
-    rate10 = paired["STAT"].sum() / paired["MIN"].sum()
-    rate5 = last5["STAT"].sum() / last5["MIN"].sum()
-    minute10 = paired["MIN"].mean()
-    minute5 = last5["MIN"].mean()
-    rate = 0.60 * rate10 + 0.40 * rate5
-    projected_minutes = 0.60 * minute10 + 0.40 * minute5
-    projection = max(0.0, rate * projected_minutes)
-    outcome_values = paired["STAT"]
-    base_sd = float(outcome_values.std(ddof=1)) if len(outcome_values) >= 2 else math.nan
-    if not math.isfinite(base_sd) or base_sd <= 0:
-        base_sd = max(0.5, math.sqrt(max(projection, 0.0)))
-    else:
-        base_sd = max(0.5, base_sd)
-    return {
-        "Projection": projection,
-        "Projected minutes": projected_minutes,
-        "Base SD": base_sd,
-        "History games": int(len(paired)),
-    }
+def _aggregate_player_window(history):
+    """Create the same per-game aggregate rows consumed by the live projection engine."""
+    numeric = history.select_dtypes(include=["number"])
+    if numeric.empty:
+        return pd.Series(dtype=float)
+    row = numeric.mean()
+    row["GP"] = len(history)
+    return row
 
+
+def _project_from_history(history, market, window):
+    """Replay the live rate/minutes/shot core using only games before the target date.
+
+    Historical opponent pace/allowance, injury states and optical tracking are not
+    reconstructed here; they are explicitly excluded from this player-only replay.
+    """
+    if history is None or history.empty or "MIN" not in history.columns:
+        return None
+
+    if market in COMPOSITES:
+        components = COMPOSITES[market]
+        estimates = [_project_from_history(history, component, window)
+                     for component in components]
+        if any(estimate is None for estimate in estimates):
+            return None
+        paired_values = _market_history(history, market)
+        if len(paired_values) < 2:
+            return None
+        return {
+            "Projection": sum(estimate["Projection"] for estimate in estimates),
+            "Projected minutes": float(np.mean([x["Projected minutes"] for x in estimates])),
+            "Base SD": max(0.5, float(paired_values.tail(window).std(ddof=1))),
+            "History games": min(estimate["History games"] for estimate in estimates),
+            "Projection method": "LIVE CORE COMPONENT REPLAY — PAIRED COMPOSITE OUTCOMES",
+        }
+
+    stat = BASE_MARKETS.get(market)
+    if not stat or stat not in history.columns:
+        return None
+    valid = history.copy()
+    for column in ("MIN", stat):
+        valid[column] = pd.to_numeric(valid[column], errors="coerce")
+    valid = valid.dropna(subset=["MIN", stat])
+    valid = valid[valid["MIN"] > 0]
+    if len(valid) < 2:
+        return None
+
+    season_row = _aggregate_player_window(valid)
+    recent10 = _aggregate_player_window(valid.tail(10))
+    recent5 = _aggregate_player_window(valid.tail(5))
+    season_minutes = float(season_row["MIN"])
+    min10, min5 = float(recent10["MIN"]), float(recent5["MIN"])
+    gp10, gp5 = float(recent10["GP"]), float(recent5["GP"])
+    minutes = project_minutes(
+        season_minutes, min10, min5,
+        float(season_row["GP"]), gp10, gp5
+    )["projected_minutes"]
+    if minutes is None or minutes <= 0:
+        return None
+
+    rate, _, _, _ = _rate_projection(
+        season_row, recent10, recent5, stat,
+        season_minutes, min10, min5, gp10, gp5
+    )
+    if rate is None or not math.isfinite(rate) or rate < 0:
+        return None
+    projection = rate * minutes
+    method = "LIVE CORE RATE + MINUTES REPLAY"
+    if market in {"PTS", "3PM", "FGA"}:
+        shot = _shot_opportunity_projection(
+            season_row, recent10, recent5, season_minutes, min10, min5,
+            gp10, gp5, minutes
+        )
+        if shot.get("status") == "APPLIED — SHOT OPPORTUNITY DECOMPOSITION":
+            shot_key = {"PTS": "Points from shots", "3PM": "Projected 3PM",
+                        "FGA": "Projected FGA"}[market]
+            projection = float(shot[shot_key])
+            method = "LIVE CORE SHOT + RATE + MINUTES REPLAY"
+        else:
+            method += " — SHOT PROFILE FALLBACK"
+
+    values = _finite_series(valid.tail(window), stat)
+    sd = float(values.std(ddof=1)) if len(values) >= 2 else math.nan
+    if not math.isfinite(sd) or sd <= 0:
+        sd = max(0.5, math.sqrt(max(projection, 0.0)))
+    return {
+        "Projection": max(0.0, float(projection)),
+        "Projected minutes": float(minutes),
+        "Base SD": max(0.5, sd),
+        "History games": int(len(values)),
+        "Projection method": method,
+    }
 
 def walk_forward_backtest(game_logs, min_history=5, window=10,
                           min_calibration_n=20):
@@ -87,6 +148,10 @@ def walk_forward_backtest(game_logs, min_history=5, window=10,
     logs = logs.dropna(subset=["PLAYER_ID", "GAME_DATE", "MIN"])
     logs = logs[logs["MIN"] > 0].copy()
     logs = logs.sort_values(["GAME_DATE", "PLAYER_ID", "EVENT_ID"])
+    duplicate_mask = logs.duplicated(["PLAYER_ID", "EVENT_ID"], keep=False)
+    duplicate_rows_removed = int(duplicate_mask.sum())
+    if duplicate_rows_removed:
+        logs = logs.loc[~duplicate_mask].copy()
     if logs.empty:
         return pd.DataFrame(), pd.DataFrame()
 
@@ -150,6 +215,8 @@ def walk_forward_backtest(game_logs, min_history=5, window=10,
                     "Calibration sample": len(prior_errors),
                     "Volatility status": volatility_status,
                     "History games": estimate["History games"],
+                    "Projection method": estimate.get("Projection method", "PLAYER-ONLY REPLAY"),
+                    "Context replay status": "NOT REPLAYED — HISTORICAL OPPONENT / INJURY / TRACKING DATA UNAVAILABLE",
                     "Absolute error": abs(estimate["Projection"] - float(actual)),
                     "Covered 80%": abs(estimate["Projection"] - float(actual)) <= Z80 * predicted_sd,
                     "Covered 90%": abs(estimate["Projection"] - float(actual)) <= Z90 * predicted_sd,
@@ -180,6 +247,8 @@ def walk_forward_backtest(game_logs, min_history=5, window=10,
             "Average predicted SD": float(group["Predicted SD"].mean()),
             "Calibrated forecasts": int(group["Volatility status"].str.startswith("CALIBRATED").sum()),
             "Calibration coverage": float(group["Calibration sample"].ge(min_calibration_n).mean()),
+            "Duplicate input rows removed": duplicate_rows_removed,
+            "Replay scope": "LIVE CORE RATE/MINUTES/SHOT — NO HISTORICAL MATCHUP / INJURY / TRACKING",
         })
     return forecast_frame, pd.DataFrame(metric_rows).sort_values("Market").reset_index(drop=True)
 
