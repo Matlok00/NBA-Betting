@@ -160,3 +160,145 @@ def fetch_pbpstats_team_context(season, expected_teams=(), timeout_seconds=8):
             "DEF_RATING": "opponent PPP × 100",
         },
     }
+
+
+TOTALS_API_URL = "https://api.pbpstats.com/get-totals/nba"
+
+# PBP Stats get-totals returns season totals. These aliases are explicit fields
+# documented by the provider's team totals tables; each count is converted to
+# a per-game-equivalent rate using opponent offensive possessions and team pace.
+_OPPONENT_TOTAL_ALIASES = {
+    "Points": "OPP_PTS", "Rebounds": "OPP_REB", "Assists": "OPP_AST",
+    "FG3M": "OPP_FG3M", "FG3A": "OPP_FG3A", "FG2M": "OPP_FG2M",
+    "FG2A": "OPP_FG2A", "Steals": "OPP_STL", "Blocks": "OPP_BLK",
+    "Turnovers": "OPP_TOV", "OffRebounds": "OPP_OREB",
+    "DefRebounds": "OPP_DREB", "FTA": "OPP_FTA",
+    "PtsPutbacks": "OPP_PUTBACK_PTS",
+    "SecondChancePoints": "OPP_SECOND_CHANCE_PTS",
+}
+_OPPONENT_TOTAL_RANGES = {
+    "OPP_PTS": (60.0, 160.0), "OPP_REB": (20.0, 75.0),
+    "OPP_AST": (5.0, 45.0), "OPP_FG3M": (0.0, 30.0),
+    "OPP_FG3A": (0.0, 60.0), "OPP_FG2M": (0.0, 50.0),
+    "OPP_FG2A": (0.0, 100.0), "OPP_STL": (0.0, 20.0),
+    "OPP_BLK": (0.0, 20.0), "OPP_TOV": (0.0, 30.0),
+    "OPP_OREB": (0.0, 30.0), "OPP_DREB": (0.0, 60.0),
+    "OPP_FTA": (0.0, 50.0), "OPP_PUTBACK_PTS": (0.0, 50.0),
+    "OPP_SECOND_CHANCE_PTS": (0.0, 60.0),
+}
+
+
+def _table_rows(payload):
+    if not isinstance(payload, dict):
+        return []
+    rows = payload.get("multi_row_table_data")
+    return rows if isinstance(rows, list) else []
+
+
+def parse_pbpstats_opponent_totals(payload, team_stats, expected_teams=None):
+    """Convert opponent season totals to pace-equivalent per-game allowed stats."""
+    expected = {
+        canonical_team_abbr(team) for team in (expected_teams or [])
+        if canonical_team_abbr(team)
+    }
+    pace_by_team = {}
+    if isinstance(team_stats, pd.DataFrame) and not team_stats.empty:
+        for _, row in team_stats.iterrows():
+            abbr = canonical_team_abbr(row.get("TEAM_ABBREVIATION"))
+            pace = _number(row.get("PACE"))
+            if abbr and pace is not None and 70.0 <= pace <= 115.0:
+                pace_by_team[abbr] = pace
+
+    output, observed_keys, recognised = [], set(), set()
+    for item in _table_rows(payload):
+        if not isinstance(item, dict):
+            continue
+        observed_keys.update(str(key) for key in item.keys())
+        abbr = canonical_team_abbr(
+            item.get("TeamAbbreviation") or item.get("team_abbreviation")
+            or item.get("team_name") or item.get("Team")
+        )
+        if not abbr or (expected and abbr not in expected):
+            continue
+        pace = pace_by_team.get(abbr)
+        possessions = _number(item.get("OffPoss") or item.get("off_poss"))
+        if pace is None or possessions is None or possessions <= 0:
+            continue
+        row = {"TEAM_ABBREVIATION": abbr, "SOURCE_OPPONENT_STATS": "PBP Stats get-totals"}
+        for provider_key, target in _OPPONENT_TOTAL_ALIASES.items():
+            value = _number(item.get(provider_key))
+            if value is None:
+                value = _number(item.get(provider_key.lower()))
+            if value is None or value < 0:
+                continue
+            per_game = value / possessions * pace
+            lower, upper = _OPPONENT_TOTAL_RANGES[target]
+            if lower <= per_game <= upper:
+                row[target] = per_game
+                recognised.add(provider_key)
+        if "OPP_FGA" not in row and "OPP_FG2A" in row and "OPP_FG3A" in row:
+            row["OPP_FGA"] = row["OPP_FG2A"] + row["OPP_FG3A"]
+        if "OPP_FGM" not in row and "OPP_FG2M" in row and "OPP_FG3M" in row:
+            row["OPP_FGM"] = row["OPP_FG2M"] + row["OPP_FG3M"]
+        if row.get("OPP_FG3A", 0) > 0 and "OPP_FG3M" in row:
+            row["OPP_FG3_PCT"] = 100.0 * row["OPP_FG3M"] / row["OPP_FG3A"]
+        if row.get("OPP_FGA", 0) > 0 and "OPP_FGM" in row:
+            row["OPP_FG_PCT"] = 100.0 * row["OPP_FGM"] / row["OPP_FGA"]
+        if len(row) > 2:
+            output.append(row)
+
+    frame = pd.DataFrame(output)
+    meta = {
+        "provider": "PBP Stats get-totals Type=Opponent",
+        "status": "OK" if expected and len(frame) >= len(expected) else (
+            "PARTIAL" if not frame.empty else "UNAVAILABLE"
+        ),
+        "requested_teams": len(expected),
+        "received_teams": int(frame["TEAM_ABBREVIATION"].nunique()) if not frame.empty else 0,
+        "recognized_provider_fields": sorted(recognised),
+        "output_metrics": sorted(c for c in frame.columns if c.startswith("OPP_")),
+        "observed_columns": sorted(observed_keys)[:100],
+        "errors": [],
+    }
+    return frame, meta
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_pbpstats_opponent_totals(season, team_stats, expected_teams=(), timeout_seconds=8):
+    """Fetch league-wide opponent totals and normalize them using verified team pace."""
+    expected = tuple(sorted({
+        canonical_team_abbr(team) for team in (expected_teams or [])
+        if canonical_team_abbr(team)
+    }))
+    params = {
+        "Season": str(season), "SeasonType": "Regular Season",
+        "Type": "Opponent", "StarterState": "All",
+    }
+    try:
+        response = requests.get(
+            TOTALS_API_URL, params=params, headers=HEADERS,
+            timeout=(3, max(3, int(timeout_seconds)))
+        )
+        response.raise_for_status()
+        payload = response.json()
+        rows = _table_rows(payload)
+        if not rows:
+            raise ValueError(
+                "PBP Stats get-totals: brak multi_row_table_data; "
+                f"pola odpowiedzi={sorted(payload.keys()) if isinstance(payload, dict) else type(payload).__name__}"
+            )
+        frame, meta = parse_pbpstats_opponent_totals(payload, team_stats, expected)
+        if frame.empty:
+            meta["status"] = "SCHEMA / PACE MISMATCH"
+            meta["errors"] = ["Nie rozpoznano drużyn, OffPoss lub statystyk przeciwnika z poprawnym tempem."]
+        meta["fetched_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        return frame, meta
+    except Exception as exc:
+        return pd.DataFrame(), {
+            "provider": "PBP Stats get-totals Type=Opponent",
+            "status": "UNAVAILABLE", "requested_teams": len(expected),
+            "received_teams": 0, "recognized_provider_fields": [],
+            "output_metrics": [], "observed_columns": [],
+            "errors": [f"{type(exc).__name__}: {exc}"],
+            "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
