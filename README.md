@@ -1,4 +1,4 @@
-# NBA EDGE ENGINE — Build 2.9
+# NBA EDGE ENGINE — Build 3.0
 
 Mobile-friendly Streamlit analytics app with a multi-source validation layer.
 
@@ -121,3 +121,13 @@ Build 2.7: projekcje rynku bez sezonowej bazy są jawnie oznaczane jako `RECENT 
 
 ## Automated checks
 GitHub Actions runs the offline pytest suite on pushes and pull requests (`.github/workflows/tests.yml`). A code change is not considered verified until the workflow reports success; absence of a run or status is not a passing test.
+
+
+## Build 3.0 — Minutes & Rotation Engine
+- Added a dedicated sample-aware minutes model (engine/minutes.py). Season minutes are the baseline; L10/L5 are blended as overlapping evidence, with recent influence capped at 45% and reduced for smaller samples.
+- Exposes minute confidence, recent sample size, season sample size, L5/L10 gap, role trend signal and the exact blend weight on every market projection.
+- Minutes confidence is descriptive, not a calibrated probability. Recent-only minutes are explicitly marked LIMITED; missing minutes remain NO DATA.
+- Injury absences are connected to rotation context. The app reports absent teammates' known season MPG, observed player minute uplift versus season, and whether a clear recent minute uptick exists.
+- No speculative redistribution: absent teammate MPG is not automatically added to another player's projection. The applied injury adjustment remains 0.0 until lineup/on-off evidence supports a defensible allocation. An observed uptick is not automatically attributed to an injury.
+- UI shows minute confidence and rotation opportunity status; detailed model fields are available in the expanded card.
+- Automated tests cover sample-aware blending, low-sample shrinkage, recent-only fallback, missing baselines and the no-fabricated-injury-adjustment rule.
