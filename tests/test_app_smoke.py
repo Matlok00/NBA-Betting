@@ -246,3 +246,67 @@ def test_app_matches_and_uses_tracking_opportunities(patched):
     assert ast["Tracking status"] == "APPLIED — POTENTIAL ASSISTS"
     assert ast["Tracking blend weight %"] > 0
     assert at.session_state["tracking_meta"]["matched_players"] == 1
+
+
+
+def test_app_runs_advanced_direct_matchup_and_synergy_enrichment(patched):
+    import engine.injuries as injuries
+
+    patched.setattr(injuries, "fetch_espn_injuries", lambda: (
+        pd.DataFrame(columns=injuries.COLUMNS),
+        {"status": "OK", "fetched_at": "t", "rows": 0, "error": ""}))
+    direct = pd.DataFrame([{
+        "OFF_PLAYER_ID": 1630559, "OFF_PLAYER_NAME": "Austin Reaves",
+        "OFF_TEAM_ABBREVIATION": "LAL", "DEF_PLAYER_ID": 203932,
+        "DEF_PLAYER_NAME": "Aaron Gordon", "DEF_TEAM_ABBREVIATION": "DEN",
+        "GP": 5, "MATCHUP_MIN": "25:30", "PARTIAL_POSS": 30,
+        "MATCHUP_FGM": 4, "MATCHUP_FGA": 10, "MATCHUP_FG3M": 1,
+        "MATCHUP_FG3A": 4,
+    }])
+    direct.attrs.update({"status": "OK", "requested_pairs": 2,
+                         "received_pairs": 2, "errors": []})
+    offense = pd.DataFrame([
+        {"PLAYER_ID": 1630559, "PLAYER_NAME": "Austin Reaves",
+         "TEAM_ABBREVIATION": "LAL", "PLAY_TYPE": play, "GP": 20,
+         "POSS": poss, "PPP": 1.0, "POSS_PCT": share}
+        for play, poss, share in (
+            ("PRBallHandler", 40, 0.4), ("PRRollman", 30, 0.3),
+            ("Transition", 30, 0.3),
+        )
+    ])
+    defense = pd.DataFrame([
+        {"TEAM_ID": team_id, "TEAM_NAME": team, "TEAM_ABBREVIATION": abbr,
+         "PLAY_TYPE": play, "GP": 20, "POSS": 100, "PPP": ppp,
+         "POSS_PCT": 0.2}
+        for team_id, team, abbr, play, ppp in (
+            (1610612743, "Denver Nuggets", "DEN", "PRBallHandler", 1.15),
+            (1610612743, "Denver Nuggets", "DEN", "PRRollman", 1.10),
+            (1610612743, "Denver Nuggets", "DEN", "Transition", 1.20),
+            (1610612747, "Los Angeles Lakers", "LAL", "PRBallHandler", 0.95),
+            (1610612747, "Los Angeles Lakers", "LAL", "PRRollman", 0.90),
+            (1610612747, "Los Angeles Lakers", "LAL", "Transition", 1.00),
+        )
+    ])
+    patched.setattr(sources, "fetch_nba_season_matchups", lambda *args, **kwargs: direct.copy())
+    patched.setattr(sources, "fetch_nba_playtype_context", lambda *args, **kwargs: {
+        "player_offense": offense.copy(), "team_defense": defense.copy(),
+        "meta": {"status": "OK", "requested": 10, "received": 10,
+                 "play_types": ["PRBallHandler", "PRRollman", "Transition"], "errors": []},
+    })
+    at = run_scan(None)
+    assert not at.exception, [e.value for e in at.exception]
+    before = at.session_state["projections"]
+    before_pts = before[(before["Player"] == "Austin Reaves") & (before["Market"] == "PTS")].iloc[0]["Projection"]
+    matchup_button = next(
+        button for button in at.button
+        if "ANALIZUJ MATCHUPY DEFENSYWNE" in button.label
+    )
+    matchup_button.click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    after = at.session_state["projections"]
+    pts = after[(after["Player"] == "Austin Reaves") & (after["Market"] == "PTS")].iloc[0]
+    assert pts["Projection"] > before_pts
+    assert pts["Historical top defender"] == "Aaron Gordon"
+    assert pts["Playtype matchup factor"] > 1.0
+    assert at.session_state["matchup_meta"]["defender_players"] == 1
+    assert at.session_state["matchup_meta"]["playtype_players"] == 1
