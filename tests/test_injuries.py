@@ -146,3 +146,20 @@ def test_rotation_opportunity_reports_observed_uptick_without_fabricating_adjust
     assert row["Rotation opportunity status"] == "OBSERVED MINUTES UPTICK — CAUSAL LINK UNVERIFIED"
     assert row["Observed minutes uplift vs season"] == 3.0
     assert row["Applied injury minutes adjustment"] == 0.0
+
+
+def test_readiness_requires_high_confidence_minutes_and_confirmed_availability():
+    injuries = parse_espn_injuries({"injuries": [{"id": "13", "injuries": [
+        {"status": "Available", "athlete": {"id": "999", "displayName": "Healthy Guy"}}
+    ]}]})
+    base = {
+        **proj("Healthy Guy", "999", "LAL"),
+        "Projection quality": "CONTEXTUAL — TRACKING NOT AVAILABLE",
+        "Minutes confidence": "HIGH — SEASON + L10",
+    }
+    ready = apply_availability(pd.DataFrame([base]), injuries, feed_ok=True).iloc[0]
+    assert ready["Recommendation status"] == "READY FOR BOOKMAKER LINE CHECK — PARTIALLY VERIFIED"
+    base["Minutes confidence"] = "MEDIUM — PARTIAL SAMPLE"
+    limited = apply_availability(pd.DataFrame([base]), injuries, feed_ok=True).iloc[0]
+    assert "MINUTES CONFIDENCE NOT HIGH" in limited["Recommendation status"]
+    assert limited["Recommendation status"].startswith("SHORTLIST ONLY")
