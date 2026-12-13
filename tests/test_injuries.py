@@ -133,3 +133,16 @@ def test_most_restrictive_status_wins_for_duplicate_entries():
 def test_empty_projections_pass_through():
     assert apply_availability(pd.DataFrame(), pd.DataFrame(columns=COLUMNS)).empty
     assert apply_availability(None, None) is None
+
+
+def test_rotation_opportunity_reports_observed_uptick_without_fabricating_adjustment():
+    inj = parse_espn_injuries(PAYLOAD)
+    projection = pd.DataFrame([{
+        **proj("Healthy Guy", "999", "LAL"),
+        "Season minutes": 20.0, "Projected minutes": 23.0, "Minutes trend %": 15.0,
+    }])
+    out = apply_availability(projection, inj, players=players_frame())
+    row = out.iloc[0]
+    assert row["Rotation opportunity status"] == "OBSERVED MINUTES UPTICK — CAUSAL LINK UNVERIFIED"
+    assert row["Observed minutes uplift vs season"] == 3.0
+    assert row["Applied injury minutes adjustment"] == 0.0
