@@ -100,20 +100,19 @@ def test_attach_recent_defense_reuses_existing_archetype_column():
 
 def test_recent_defense_requires_broad_league_baseline_coverage():
     roster, logs = make_full_league_defense_fixture()
-    # Restrict the comparison baseline to four opponents while retaining
-    # enough recent games and players against ATL itself.
-    logs = logs[logs["OPPONENT"].isin(["ATL", "BOS", "BKN", "CHA"])].copy()
+    # Raise the required baseline coverage above the 30 available opponents.
+    # This tests the gate without discarding history needed for archetype classification.
     profile, meta = build_rolling_archetype_defense_profile(
         logs, roster, as_of_date="2026-12-01", window_games=6,
-        min_team_games=5, min_players=3
+        min_team_games=5, min_players=3, min_baseline_opponents=31
     )
     atl = profile[(profile["Opponent"] == "ATL")
                   & (profile["Archetype"] == "RIM_PROTECTOR")].iloc[0]
     assert atl["Games in window"] == 6
     assert atl["Players"] == 3
-    assert atl["Baseline opponents"] == 4
+    assert atl["Baseline opponents"] == 30
     assert atl["Status"] == "LIMITED LEAGUE BASELINE"
-    assert meta["baseline_opponents_by_archetype"]["RIM_PROTECTOR"] == 4
+    assert meta["baseline_opponents_by_archetype"]["RIM_PROTECTOR"] == 30
 
 
 def test_full_league_fixture_meets_baseline_coverage_gate():
