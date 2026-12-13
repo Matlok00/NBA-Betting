@@ -53,12 +53,25 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
         tracking_games = int(_number(row.get("Tracking sample games"), 0.0) or 0)
         tracking_status = str(row.get("Tracking status", "NO TRACKING DATA"))
         tracking_score = min(1.0, max(0.0, tracking_weight / 50.0))
+        playtype_factor = _number(row.get("Playtype matchup factor"))
+        playtype_applied = str(row.get("Playtype matchup status", "")).upper().startswith("APPLIED")
+        playtype_score = (
+            min(1.5, abs(playtype_factor - 1.0) * 50.0)
+            if playtype_factor is not None and playtype_applied else 0.0
+        )
+        defender_name = str(row.get("Historical top defender", "") or "")
+        defender_minutes = _number(row.get("Historical matchup minutes"))
+        defender_possessions = _number(row.get("Historical matchup possessions"))
         score = (minute_score + quality_score + min(5.0, matchup_strength)
-                 + min(2.0, pace_strength) + tracking_score)
+                 + min(2.0, pace_strength) + tracking_score + playtype_score)
         if matchup_applied and matchup is not None and matchup >= 1.01:
-            direction = "OVER LEAN — MATCHUP"
+            direction = "OVER LEAN — TEAM DEFENSE"
         elif matchup_applied and matchup is not None and matchup <= 0.99:
-            direction = "UNDER LEAN — MATCHUP"
+            direction = "UNDER LEAN — TEAM DEFENSE"
+        elif playtype_applied and playtype_factor is not None and playtype_factor >= 1.01:
+            direction = "OVER LEAN — PLAY-TYPE"
+        elif playtype_applied and playtype_factor is not None and playtype_factor <= 0.99:
+            direction = "UNDER LEAN — PLAY-TYPE"
         else:
             direction = "NO CLEAR DIRECTION"
         reasons = []
@@ -79,6 +92,19 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
             )
         else:
             reasons.append(f"tracking: {tracking_status}")
+        if playtype_applied and playtype_factor is not None:
+            reasons.append(
+                f"Synergy opponent play-type factor {playtype_factor:.3f}x "
+                f"({row.get('Playtype coverage list', 'coverage not listed')})"
+            )
+        else:
+            reasons.append("no verified Synergy play-type matchup")
+        if defender_name and defender_name != "nan":
+            reasons.append(
+                f"historical top defender: {defender_name} "
+                f"({defender_minutes or 0:.1f} matchup min, "
+                f"{defender_possessions or 0:.1f} partial poss)"
+            )
         sd = _number(row.get("Estimated SD"))
         rows.append({
             "Player": str(row["Player"]), "Team": str(row["Team"]),
@@ -95,9 +121,22 @@ def build_candidate_shortlist(projections, limit=10, max_per_player=2):
             "Tracking status": tracking_status,
             "Tracking sample games": tracking_games,
             "Tracking blend weight %": tracking_weight,
+            "Historical top defender": defender_name if defender_name != "nan" else "NO DATA",
+            "Historical matchup minutes": defender_minutes,
+            "Historical matchup possessions": defender_possessions,
+            "Historical matchup FG%": _number(row.get("Historical matchup FG%")),
+            "Playtype matchup factor": playtype_factor,
+            "Playtype matchup status": str(row.get("Playtype matchup status", "NO DATA")),
+            "Playtype coverage list": str(row.get("Playtype coverage list", "NO DATA")),
             "Context score": round(score, 3),
-            "Candidate status": "TEAM-LEVEL PROXY — NO BOOKMAKER LINE" if matchup_applied
-                else "LIMITED CONTEXT — NO BOOKMAKER LINE",
+            "Candidate status": (
+                "TEAM + PLAY-TYPE PROXIES — NO BOOKMAKER LINE"
+                if matchup_applied and playtype_applied else
+                "SYNERGY PLAY-TYPE PROXY — NO BOOKMAKER LINE"
+                if playtype_applied else
+                "TEAM-LEVEL PROXY — NO BOOKMAKER LINE"
+                if matchup_applied else "LIMITED CONTEXT — NO BOOKMAKER LINE"
+            ),
             "Why selected": "; ".join(reasons),
             "Volatility status": str(row.get("Volatility status", "NO DATA")),
         })
