@@ -146,3 +146,19 @@ def test_player_archetype_map_rejects_missing_event_identifier():
     logs = logs.drop(columns=["EVENT_ID"])
     result = build_player_archetype_map(logs, as_of_date="2026-12-01")
     assert result.empty
+
+
+
+def test_attach_archetype_context_uses_prefixed_factor_columns():
+    roster, logs = make_full_league_defense_fixture()
+    profile, _ = build_archetype_defense_profile(logs, roster, as_of_date="2026-12-20")
+    roles = build_player_archetype_map(logs, as_of_date="2026-12-20")
+    roster_with_roles = roster.merge(roles, on="PLAYER_ID", how="left")
+    projections = pd.DataFrame([{
+        "Player ID": str(roster.iloc[0]["PLAYER_ID"]),
+        "Opponent": "ATL", "Market": "PTS", "Projection": 20.0,
+    }])
+    from engine.defensive_profiles import attach_archetype_defense_context
+    result = attach_archetype_defense_context(projections, roster_with_roles, profile)
+    assert "Archetype PTS factor" in result.columns
+    assert "PTS factor" not in result.columns
