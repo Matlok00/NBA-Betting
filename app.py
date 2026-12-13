@@ -472,7 +472,7 @@ if not projections.empty:
         "Linia fair jest punktem odniesienia modelu, a nie linią bukmachera ani rekomendacją OVER/UNDER. Zmienność nie jest jeszcze skalibrowana backtestem. "
         + ("Korekty tempa i pace-normalized matchup są stosowane. " if team_ready
            else "Dane tempa/obrony drużyn nie zostały pobrane — korekty tempa i matchupu NIE są stosowane. ")
-        + "Minutes Engine uwzględnia obserwowany trend minut i absencje jako kontekst. Nie rozdziela automatycznie minut nieobecnych bez danych on/off lub lineupowych. Dane trackingowe nadal nie są dostępne."
+        + "Minutes Engine uwzględnia trend minut. Injury Redistribution stosuje wyłącznie małe, historycznie potwierdzone sygnały przy dostępnych próbach; brak występu w meczu nie potwierdza kontuzji. Dane lineup/on-off i trackingowe nadal nie są dostępne."
     )
     recent5_n = st.session_state.get("recent5_count", 0)
     recent10_n = st.session_state.get("recent10_count", 0)
