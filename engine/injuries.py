@@ -192,10 +192,12 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
         season_minutes = pd.to_numeric(row.get("Season minutes"), errors="coerce")
         projected_minutes = pd.to_numeric(row.get("Projected minutes"), errors="coerce")
         trend = pd.to_numeric(row.get("Minutes trend %"), errors="coerce")
-        uplift = (max(0.0, float(projected_minutes) - float(season_minutes))
+        applied_rotation = pd.to_numeric(row.get("Injury minutes adjustment"), errors="coerce")
+        applied_rotation = float(applied_rotation) if pd.notna(applied_rotation) else 0.0
+        uplift = (max(0.0, float(projected_minutes) - applied_rotation - float(season_minutes))
                   if pd.notna(projected_minutes) and pd.notna(season_minutes) else None)
         observed_uplift.append(round(uplift, 1) if uplift is not None else None)
-        adjustment.append(0.0)
+        adjustment.append(round(applied_rotation, 1))
         if not absent:
             rotation_status.append("NO LISTED OUT TEAMMATE")
         elif absent_total <= 0:
@@ -205,7 +207,7 @@ def apply_availability(projections, injuries, players=None, feed_ok=True):
         else:
             rotation_status.append("OPPORTUNITY UNCONFIRMED — NO CLEAR MINUTES UPTICK")
     out["Rotation opportunity status"] = rotation_status
-    out["Observed minutes uplift vs season"] = observed_uplift
+    out["Projected minutes uplift vs season"] = observed_uplift
     out["Applied injury minutes adjustment"] = adjustment
 
     # Health eligibility is not the same as recommendation readiness.
