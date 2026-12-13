@@ -165,3 +165,45 @@ def test_calibration_requires_minimum_distinct_dates_not_only_row_count():
     assert result["Calibration train N"] >= 100
     assert result["Calibration holdout N"] >= 100
     assert result["Calibration holdout status"].startswith("INSUFFICIENT CHRONOLOGICAL SAMPLE")
+
+
+
+def test_literal_null_tokens_and_infinite_lines_are_rejected():
+    frame = lines_frame().iloc[[0]].copy()
+    frame.loc[frame.index[0], "PLAYER_ID"] = "nan"
+    clean, meta = validate_historical_lines(frame)
+    assert clean.empty
+    assert meta["rejected_rows"] == 1
+
+    frame = lines_frame().iloc[[0]].copy()
+    frame.loc[frame.index[0], "EVENT_ID"] = "null"
+    clean, meta = validate_historical_lines(frame)
+    assert clean.empty
+    assert meta["rejected_rows"] == 1
+
+    frame = lines_frame().iloc[[0]].copy()
+    frame.loc[frame.index[0], "Line"] = float("inf")
+    clean, meta = validate_historical_lines(frame)
+    assert clean.empty
+    assert meta["rejected_rows"] == 1
+
+
+def test_non_finite_bookmaker_odds_are_rejected():
+    for column in ("OverOdds", "UnderOdds"):
+        frame = lines_frame().iloc[[0]].copy()
+        frame.loc[frame.index[0], column] = float("inf")
+        clean, meta = validate_historical_lines(frame)
+        assert clean.empty
+        assert meta["rejected_rows"] == 1
+
+
+def test_forecast_market_whitespace_is_normalized_before_exact_join():
+    forecasts = pd.DataFrame([{
+        "PLAYER_ID": "p1", "EVENT_ID": "g1", "GAME_DATE": "2026-12-10",
+        "Market": " PTS ", "Projection": 27.0, "Predicted SD": 5.0, "Actual": 29.0,
+    }])
+    detail, _, meta = evaluate_historical_line_reliability(
+        forecasts, lines_frame().iloc[[0]]
+    )
+    assert len(detail) == 1
+    assert meta["matched"] == 1
