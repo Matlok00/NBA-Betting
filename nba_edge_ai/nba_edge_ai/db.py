@@ -36,6 +36,16 @@ def init_db() -> None:
         content TEXT NOT NULL,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS analysis_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER REFERENCES conversations(id),
+        event_type TEXT NOT NULL DEFAULT 'chat_analysis',
+        user_request TEXT NOT NULL,
+        assistant_response TEXT NOT NULL,
+        source_status TEXT NOT NULL DEFAULT 'NOT_CONNECTED',
+        structured_payload TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE TABLE IF NOT EXISTS analyses (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         conversation_id INTEGER REFERENCES conversations(id),
@@ -135,6 +145,7 @@ def init_db() -> None:
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, id);
+    CREATE INDEX IF NOT EXISTS idx_analysis_events_conversation ON analysis_events(conversation_id, id);
     CREATE INDEX IF NOT EXISTS idx_analyses_player_date ON analyses(player_name, game_date);
     CREATE INDEX IF NOT EXISTS idx_picks_date ON picks(game_date);
     CREATE INDEX IF NOT EXISTS idx_learning_category ON learning_observations(category, created_at);
@@ -170,6 +181,20 @@ def save_message(conversation_id: int, role: str, content: str) -> None:
         )
 
 
+def save_analysis_event(conversation_id: int, user_request: str, assistant_response: str,
+                        event_type: str = "chat_analysis",
+                        source_status: str = "NOT_CONNECTED") -> int:
+    """Persist the complete AI analysis turn, including responses that are not picks."""
+    with connect() as conn:
+        cur = conn.execute(
+            """INSERT INTO analysis_events
+            (conversation_id, event_type, user_request, assistant_response, source_status)
+            VALUES (?,?,?,?,?)""",
+            (conversation_id, event_type, user_request, assistant_response, source_status),
+        )
+        return int(cur.lastrowid)
+
+
 def get_messages(conversation_id: int, limit: int = 60) -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(
@@ -203,6 +228,6 @@ def recent_learning(limit: int = 12) -> list[dict[str, Any]]:
 
 
 def counts() -> dict[str, int]:
-    tables = ("analyses", "candidates", "picks", "game_results", "learning_observations")
+    tables = ("analysis_events", "analyses", "candidates", "picks", "game_results", "learning_observations")
     with connect() as conn:
         return {table: int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) for table in tables}
