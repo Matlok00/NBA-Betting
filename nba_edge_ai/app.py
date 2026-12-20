@@ -4,7 +4,7 @@ import streamlit as st
 
 from nba_edge_ai.db import (
     init_db, create_conversation, list_conversations, save_message,
-    get_messages, counts, recent_learning,
+    save_analysis_event, get_messages, counts, recent_learning,
 )
 from nba_edge_ai.llm import chat
 
@@ -53,14 +53,14 @@ metric_data = counts()
 cols = st.columns(5)
 for col, label, key in zip(
     cols,
-    ["Analizy", "Kandydaci", "Typy", "Wyniki", "Wnioski"],
-    ["analyses", "candidates", "picks", "game_results", "learning_observations"],
+    ["Tury analiz", "Analizy strukt.", "Kandydaci", "Typy", "Wyniki"],
+    ["analysis_events", "analyses", "candidates", "picks", "game_results"],
 ):
     col.metric(label, metric_data[key])
 
 st.info(
-    "Fundament pamięci jest aktywny. Automatyczne źródła NBA, automatyczne rozliczanie wyników "
-    "i trenowanie modeli ML są kolejnymi etapami — nie są jeszcze podłączone. "
+    "Pamięć rozmów i pełnych odpowiedzi AI jest aktywna. Automatyczne źródła NBA, "
+    "automatyczne rozliczanie wyników i trenowanie modeli ML są kolejnymi etapami — nie są jeszcze podłączone. "
     "Chat nie będzie udawał, że ma aktualne dane, których nie pobrał."
 )
 
@@ -81,6 +81,13 @@ if prompt:
             answer = chat(current_messages)
         st.markdown(answer)
     save_message(st.session_state.conversation_id, "assistant", answer)
+    save_analysis_event(
+        st.session_state.conversation_id,
+        user_request=prompt,
+        assistant_response=answer,
+        event_type="chat_analysis",
+        source_status="NOT_CONNECTED",
+    )
     st.rerun()
 
 with st.expander("Ostatnie zapisane wnioski systemu"):
